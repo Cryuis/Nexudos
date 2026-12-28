@@ -1,12 +1,11 @@
 """The loot window that opens when the cottage chest is clicked.
 
-assets/HUD/chest_inventory.jpeg is concept art for two windows side by side:
-an open chest on the left and an equipment inventory on the right. Only the
-chest window is used. The left panel is cropped out of the sheet, scaled to fit
-above the HUD, and the painted 10 x 4 item grid, the TAKE ALL / CLOSE buttons
-and the corner X are mapped back onto that scaled art as clickable rectangles.
+assets/HUD/precolonial/chest.png is painted by tools/make_precolonial_hud.py. It
+is scaled to fit above the HUD, and its 10 x 4 item grid, the TAKE ALL / CLOSE
+buttons and the corner X are mapped onto the scaled art as clickable rectangles.
 """
 
+from collections import deque
 from pathlib import Path
 
 import pygame
@@ -14,12 +13,13 @@ import pygame
 
 SHEET_PATH = (
     Path(__file__).resolve().parents[2]
-    / "assets/HUD/chest_inventory.jpeg"
+    / "assets/HUD/precolonial/chest.png"
 )
-# The left window of the two-panel concept sheet, in sheet pixels.
-PANEL_CROP = pygame.Rect(0, 0, 512, 742)
-# Painted item grid and buttons, relative to the crop.
-GRID_RECT = pygame.Rect(40, 465, 412, 165)
+# The whole window, in art pixels.
+PANEL_CROP = pygame.Rect(0, 0, 491, 742)
+# Painted 10 x 4 item grid and buttons, relative to the crop. The grid lines
+# sit at x = 36 + 41.8 * column and y = 466 + 42 * row in the art.
+GRID_RECT = pygame.Rect(36, 466, 418, 168)
 GRID_COLUMNS = 10
 GRID_ROWS = 4
 TAKE_ALL_RECT = pygame.Rect(80, 658, 148, 36)
@@ -29,8 +29,8 @@ CLOSE_X_RECT = pygame.Rect(450, 4, 44, 38)
 LOOT_CARD_CROP = pygame.Rect(18, 18, 988, 988)
 
 MAX_SCALE = 0.86
-TEXT_COLOR = (224, 210, 182)
-DIM_TEXT_COLOR = (150, 136, 112)
+TEXT_COLOR = (238, 222, 186)
+DIM_TEXT_COLOR = (176, 148, 108)
 HOVER_COLOR = (255, 226, 150, 54)
 
 BUTTONS = (
@@ -40,6 +40,90 @@ BUTTONS = (
 )
 
 _icon_cache = {}
+# Near-black pixels connected to the border of an opaque card are background.
+BLACK_BG_THRESHOLD = 42
+BLACK_BG_FEATHER = 96
+
+
+def strip_black_background(surface):
+    """Give an opaque black-backed icon a real alpha channel.
+
+    Cutout PNGs are returned untouched. JPEGs (and PNGs exported without
+    transparency) usually have a solid black studio background that would
+    otherwise paint a black rectangle over the HUD slot.
+    """
+    width, height = surface.get_size()
+    corners = (
+        (0, 0),
+        (width - 1, 0),
+        (0, height - 1),
+        (width - 1, height - 1),
+    )
+    if any(surface.get_at(point)[3] < 250 for point in corners):
+        return surface
+
+    def is_background(x, y):
+        return max(surface.get_at((x, y))[:3]) <= BLACK_BG_THRESHOLD
+
+    background = bytearray(width * height)
+    queue = deque()
+    for x in range(width):
+        for y in (0, height - 1):
+            if is_background(x, y):
+                background[y * width + x] = 1
+                queue.append((x, y))
+    for y in range(1, height - 1):
+        for x in (0, width - 1):
+            index = y * width + x
+            if not background[index] and is_background(x, y):
+                background[index] = 1
+                queue.append((x, y))
+    while queue:
+        x, y = queue.popleft()
+        for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+            if 0 <= nx < width and 0 <= ny < height:
+                index = ny * width + nx
+                if not background[index] and is_background(nx, ny):
+                    background[index] = 1
+                    queue.append((nx, ny))
+    if not any(background):
+        return surface
+
+    result = surface.copy()
+    pixels = pygame.PixelArray(result)
+    for y in range(height):
+        row = y * width
+        for x in range(width):
+            color = surface.get_at((x, y))
+            if background[row + x]:
+                pixels[x, y] = (*color[:3], 0)
+                continue
+            alpha = color[3]
+            touches_background = (
+                (x > 0 and background[row + x - 1])
+                or (x + 1 < width and background[row + x + 1])
+                or (y > 0 and background[row - width + x])
+                or (y + 1 < height and background[row + width + x])
+            )
+            if touches_background:
+                brightness = max(color[:3])
+                if brightness < BLACK_BG_FEATHER:
+                    alpha = round(
+                        alpha
+                        * max(0, brightness - BLACK_BG_THRESHOLD)
+                        / (BLACK_BG_FEATHER - BLACK_BG_THRESHOLD)
+                    )
+            pixels[x, y] = (*color[:3], alpha)
+    del pixels
+    return result
+
+
+def load_icon(path):
+    """Load an item icon with transparent black backgrounds."""
+    card = pygame.image.load(str(Path(__file__).resolve().parents[2] / path))
+    if pygame.display.get_surface() is not None:
+        card = card.convert_alpha()
+    return strip_black_background(card)
 
 
 def loot_icon(path):
@@ -54,17 +138,31 @@ def loot_icon(path):
     icon = _icon_cache.get(path)
     if icon is not None:
         return icon
-    card = pygame.image.load(
-        str(Path(__file__).resolve().parents[2] / path)
-    ).convert_alpha()
-    # Full 1024 px concept cards carry a painted frame; trimmed art does not.
+    card = load_icon(path)
+    # Only full opaque concept cards carry a painted frame; transparent cutouts
+    # are already trimmed and must keep their edge art (e.g. water droplets).
     if (
-        card.get_width() > LOOT_CARD_CROP.right
+        card.get_at((0, 0))[3] > 200
+        and card.get_width() > LOOT_CARD_CROP.right
         and card.get_height() > LOOT_CARD_CROP.bottom
     ):
         card = card.subsurface(LOOT_CARD_CROP.clip(card.get_rect())).copy()
     _icon_cache[path] = card
     return card
+
+
+def draw_item_count(screen, rect, count, font, inset_x=0, inset_y=0):
+    """Draw a stack count at the bottom-right of a slot with a dark outline."""
+    text = str(count)
+    label = font.render(text, True, TEXT_COLOR)
+    outline = font.render(text, True, (12, 9, 7))
+    position = (
+        rect.right - label.get_width() - inset_x,
+        rect.bottom - label.get_height() - inset_y,
+    )
+    for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        screen.blit(outline, (position[0] + dx, position[1] + dy))
+    screen.blit(label, position)
 
 
 class ChestPanel:
@@ -73,7 +171,7 @@ class ChestPanel:
     def __init__(self):
         sheet = pygame.image.load(str(SHEET_PATH))
         if pygame.display.get_surface() is not None:
-            sheet = sheet.convert()
+            sheet = sheet.convert_alpha()
         self.panel = sheet.subsurface(PANEL_CROP).copy()
         self.is_open = False
         self.items = []
@@ -187,18 +285,17 @@ class ChestPanel:
         return None
 
     def cell_rect(self, index):
+        """Rect of one painted grid cell, with shared rounded edges."""
         column = index % GRID_COLUMNS
         row = index // GRID_COLUMNS
-        cell_width = GRID_RECT.width / GRID_COLUMNS
-        cell_height = GRID_RECT.height / GRID_ROWS
-        return self._scaled_rect(
-            pygame.Rect(
-                round(GRID_RECT.left + column * cell_width),
-                round(GRID_RECT.top + row * cell_height),
-                round(cell_width),
-                round(cell_height),
-            )
-        )
+        grid = self._scaled_rect(GRID_RECT)
+        cell_width = grid.width / GRID_COLUMNS
+        cell_height = grid.height / GRID_ROWS
+        left = grid.left + round(column * cell_width)
+        top = grid.top + round(row * cell_height)
+        right = grid.left + round((column + 1) * cell_width)
+        bottom = grid.top + round((row + 1) * cell_height)
+        return pygame.Rect(left, top, right - left, bottom - top)
 
     # ------------------------------------------------------------------
     # Drawing
@@ -240,32 +337,20 @@ class ChestPanel:
 
     def _draw_item(self, screen, index, item, count_font):
         cell = self.cell_rect(index)
-        count = item.get("count", 1)
-        label = None
-        if count > 1:
-            label = count_font.render(str(count), True, TEXT_COLOR)
         icon = item.get("icon")
         if icon is not None:
-            # Keep the icon and its count in separate parts of the cell so the
-            # number never paints over the item art.
-            icon_cell = cell
-            if label is not None:
-                icon_cell = pygame.Rect(
-                    cell.left,
-                    cell.top,
-                    max(1, cell.width - label.get_width() - round(2 * self.scale)),
-                    cell.height,
-                )
-            surface = self._fitted_icon(icon, icon_cell)
-            screen.blit(surface, surface.get_rect(center=icon_cell.center))
-        if label is not None:
-            shadow = count_font.render(str(count), True, (12, 9, 7))
-            position = (
-                cell.right - label.get_width(),
-                cell.centery - label.get_height() // 2,
+            surface = self._fitted_icon(icon, cell)
+            screen.blit(surface, surface.get_rect(center=cell.center))
+        count = item.get("count", 1)
+        if count > 1:
+            draw_item_count(
+                screen,
+                cell,
+                count,
+                count_font,
+                inset_x=round(2 * self.scale),
+                inset_y=round(2 * self.scale),
             )
-            screen.blit(shadow, (position[0] + 1, position[1] + 1))
-            screen.blit(label, position)
 
     def _fitted_icon(self, path, cell):
         max_width = max(1, cell.width - round(4 * self.scale))

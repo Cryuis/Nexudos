@@ -3,20 +3,40 @@
 from obj.interior.prop import InteriorProp
 
 
-# What the cottage chest holds. The spinach cards under assets/HUD are used as
-# the item art when the loot window lists it.
+# The tools and supplies stored in the cottage chest. Taking them puts them in
+# the INV pack, where clicking a belt slot and then the pack item equips them.
 CHEST_LOOT = (
     {
-        "name": "Spinach Seeds",
+        "name": "Pickaxe",
         "count": 1,
-        "description": "Seed for a spinach patch.",
+        "description": "A miner's pickaxe. Good for breaking stone.",
+        "icon": "assets/HUD/pickaxe.png",
+    },
+    {
+        "name": "Axe",
+        "count": 1,
+        "description": "A hand axe. Good for chopping trees.",
+        "icon": "assets/HUD/axe.png",
+    },
+    {
+        "name": "Hoe",
+        "count": 1,
+        "description": "An iron hoe. Good for working the soil.",
+        "icon": "assets/HUD/hoe.png",
+    },
+    {
+        "name": "Spinach Seeds",
+        "count": 5,
+        "description": "Plant them in tilled soil.",
         "icon": "assets/HUD/spinach_seed.png",
     },
     {
-        "name": "Spinach",
-        "count": 2,
-        "description": "A bundle of leafy spinach.",
-        "icon": "assets/HUD/spinach.png",
+        "name": "Watering Can",
+        "count": 1,
+        "description": "An empty watering can. Refill it at the river.",
+        "icon": "assets/HUD/watering can.png",
+        "filled": False,
+        "water_charges": 0,
     },
 )
 

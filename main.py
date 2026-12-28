@@ -19,7 +19,8 @@ from obj.house.house import (
 from obj.house.interior import HouseInterior
 from obj.hud.hud import (
     CRAFTING_RECIPES,
-    DIABLO_FONT_PATH,
+    TEXT_FONT_PATH,
+    TITLE_FONT_PATH,
     EMPTY_CAN_ICON_PATH,
     Hud,
     WATERING_CAN_CAPACITY,
@@ -392,6 +393,7 @@ class GridGame:
         )
         self.player_shadow_cache = {}
         self.hud = Hud(self.screen)
+        self.hud.add_message("Welcome to Tristram.")
         self.dummy_was_down = False
         self.was_inside_tent = False
         self.center_camera_on_player()
@@ -487,9 +489,9 @@ class GridGame:
         self.sleep_yes_rect = pygame.Rect(0, 0, 0, 0)
         self.sleep_no_rect = pygame.Rect(0, 0, 0, 0)
         self.sleep_continue_rect = pygame.Rect(0, 0, 0, 0)
-        self.sleep_title_font = pygame.font.Font(str(DIABLO_FONT_PATH), 22)
-        self.sleep_body_font = pygame.font.Font(str(DIABLO_FONT_PATH), 15)
-        self.sleep_button_font = pygame.font.Font(str(DIABLO_FONT_PATH), 14)
+        self.sleep_title_font = pygame.font.Font(str(TITLE_FONT_PATH), 28)
+        self.sleep_body_font = pygame.font.Font(str(TEXT_FONT_PATH), 18)
+        self.sleep_button_font = pygame.font.Font(str(TITLE_FONT_PATH), 18)
         # The first day begins at 7:00 AM instead of midnight.
         self.world_time = DAY_LENGTH_SECONDS * 7.0 / 24.0
         self._sync_time_state()
@@ -1426,27 +1428,12 @@ class GridGame:
         return True
 
     def draw_sleep_panel(self, panel, title_text):
-        pygame.draw.rect(self.screen, (12, 9, 7), panel.inflate(8, 8))
-        pygame.draw.rect(self.screen, (35, 25, 17), panel)
-        pygame.draw.rect(self.screen, (142, 111, 63), panel, 2)
-        pygame.draw.rect(self.screen, (66, 49, 31), panel.inflate(-10, -10), 1)
-        for corner in (
-            (panel.left + 8, panel.top + 8),
-            (panel.right - 9, panel.top + 8),
-            (panel.left + 8, panel.bottom - 9),
-            (panel.right - 9, panel.bottom - 9),
-        ):
-            pygame.draw.polygon(
-                self.screen,
-                (175, 137, 76),
-                ((corner[0], corner[1] - 4), (corner[0] + 4, corner[1]),
-                 (corner[0], corner[1] + 4), (corner[0] - 4, corner[1])),
-            )
-        title = self.sleep_title_font.render(title_text, True, (222, 190, 129))
+        self.hud.draw_window(self.screen, panel, small=True)
+        title = self.sleep_title_font.render(title_text, True, (244, 196, 92))
         self.screen.blit(title, title.get_rect(center=(panel.centerx, panel.top + 37)))
         pygame.draw.line(
             self.screen,
-            (105, 79, 47),
+            (104, 66, 34),
             (panel.left + 28, panel.top + 66),
             (panel.right - 28, panel.top + 66),
             1,
@@ -1455,9 +1442,9 @@ class GridGame:
     def draw_sleep_button(self, rect, label):
         pygame.draw.rect(self.screen, (15, 11, 8), rect.move(0, 2))
         pygame.draw.rect(self.screen, (57, 42, 27), rect)
-        pygame.draw.rect(self.screen, (139, 105, 58), rect, 1)
+        pygame.draw.rect(self.screen, (184, 132, 54), rect, 1)
         pygame.draw.rect(self.screen, (83, 61, 37), rect.inflate(-4, -4), 1)
-        text = self.sleep_button_font.render(label, True, (220, 207, 181))
+        text = self.sleep_button_font.render(label, True, (238, 222, 186))
         self.screen.blit(text, text.get_rect(center=rect.center))
 
     def draw_sleep_ui(self):
@@ -1469,11 +1456,11 @@ class GridGame:
             panel.center = (WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2)
             self.draw_sleep_panel(panel, "Rest for the Night")
             body = self.sleep_body_font.render(
-                "Do you want to skip the night?", True, (196, 185, 163)
+                "Do you want to skip the night?", True, (238, 222, 186)
             )
             self.screen.blit(body, body.get_rect(center=(panel.centerx, panel.top + 86)))
-            self.sleep_yes_rect = pygame.Rect(panel.left + 58, panel.bottom - 51, 100, 32)
-            self.sleep_no_rect = pygame.Rect(panel.right - 158, panel.bottom - 51, 100, 32)
+            self.sleep_yes_rect = pygame.Rect(panel.left + 58, panel.bottom - 60, 100, 32)
+            self.sleep_no_rect = pygame.Rect(panel.right - 158, panel.bottom - 60, 100, 32)
             self.draw_sleep_button(self.sleep_yes_rect, "Yes")
             self.draw_sleep_button(self.sleep_no_rect, "No")
             return
@@ -1490,9 +1477,9 @@ class GridGame:
                 (100, f"Enemies defeated: {stats['enemies']}"),
                 (130, f"Items sold: {stats['sold']}"),
             ):
-                line = self.sleep_body_font.render(label, True, (196, 185, 163))
+                line = self.sleep_body_font.render(label, True, (238, 222, 186))
                 self.screen.blit(line, line.get_rect(center=(panel.centerx, panel.top + offset)))
-            self.sleep_continue_rect = pygame.Rect(panel.centerx - 70, panel.bottom - 47, 140, 30)
+            self.sleep_continue_rect = pygame.Rect(panel.centerx - 70, panel.bottom - 55, 140, 30)
             self.draw_sleep_button(self.sleep_continue_rect, "Continue")
         elif self.sleep_transition in ("fade_out", "fade_in"):
             veil = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
@@ -2942,6 +2929,16 @@ class GridGame:
         ):
             return self.handle_sleep_ui_event(event)
         hud = getattr(self, "hud", None)
+        if hud is not None:
+            if hud.handle_event(event):
+                return True
+            if hud.is_modal() and event.type in (
+                pygame.KEYDOWN,
+                pygame.KEYUP,
+                pygame.MOUSEBUTTONDOWN,
+                pygame.MOUSEBUTTONUP,
+            ):
+                return True
         if event.type == pygame.MOUSEWHEEL:
             if hud is None or not hud.is_over_ui(pygame.mouse.get_pos()):
                 step = 1.1 if event.y > 0 else (1 / 1.1 if event.y < 0 else 1.0)
@@ -2965,10 +2962,6 @@ class GridGame:
                             round(self.player.y) + direction[1],
                         )
                     )
-            # HUD slot highlight: press keys 1–0 to highlight a slot visually.
-            hud = getattr(self, "hud", None)
-            if hud is not None:
-                hud.handle_key(event.key)
         elif event.type == pygame.KEYUP:
             self.held_movement_keys.discard(event.key)
         elif event.type == pygame.WINDOWFOCUSLOST:
@@ -3841,8 +3834,8 @@ class GridGame:
         if self.scene_fade_alpha >= 0.5:
             self.fade_surface.set_alpha(round(self.scene_fade_alpha))
             self.screen.blit(self.fade_surface, (0, 0))
-        self.draw_sleep_ui()
         self.hud.draw(self.screen, self.player, self.world, self.scene)
+        self.draw_sleep_ui()
         ui_open = self.hud.panel_key is not None or self.hud.chest_panel.is_open
         interacting = (
             self.crafting_pending

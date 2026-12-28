@@ -1,3 +1,14 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+
+# Built programs and launcher downloads (never commit these)
+/dist/
+/game/
+/updates/
+/*.exe
+/game.zip
+/manifest.json
+/version.json
+/game_version.json
+/error.log

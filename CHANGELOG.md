@@ -2,6 +2,58 @@
 
 All notable changes to this project will be documented here.
 
+## [0.1.73] - December 28, 2026
+
+### Changed
+
+- **Pre-colonial Philippine HUD**
+  - Repainted the bottom bar, date panel, chest, windows, and sleep screens in
+    carved wood, hammered gold, and woven patterns. Bulul-style guardians stand
+    before the globes, which carry the Baybayin words *buhay* (life) and *diwa*
+    (spirit). The layout and controls are unchanged (`obj/hud/hud.py`,
+    `obj/hud/chest_panel.py`, `main.py`, `assets/HUD/precolonial/`,
+    `tools/make_precolonial_hud.py`).
+  - HUD text uses the open-licensed Caesar Dressing and Kurale fonts.
+
+## [0.1.72] - December 28, 2026
+
+### Fixed
+
+- **HUD display**
+  - Removed the sprite sheet's teal guide lines around the bottom bar and the
+    strip of a neighboring window beside the chest. Long messages wrap inside
+    the message box, and crafting ingredients are no longer cut off.
+  - The date panel is no longer see-through, and the day wheel shows its number.
+  - The mana globe is shaded like the health globe, and both stay behind the
+    figures in front of them.
+  - Panel buttons light up when hovered and no longer leave a glow behind after
+    the panel closes (`obj/hud/hud.py`, `obj/hud/chest_panel.py`).
+- **Item stacking**
+  - Gathered materials, crops, seeds, and potions pile into one stack instead of
+    filling the pack. Loot stays in the chest when the pack is full.
+
+### Changed
+
+- **Larger, clearer panels**
+  - Enlarged the HUD panels and text, added tooltips to pack and chest items,
+    and drew houses and water on the map (`obj/hud/hud.py`).
+
+## [0.1.71] - December 28, 2026
+
+### Fixed
+
+- **Launcher updates**
+  - The launcher looked for a GitHub release that was never published, so it
+    could not update. It now reads the latest push to `main` directly and
+    downloads only the files that changed (`launcher.py`).
+
+### Changed
+
+- **Programs run the real `main.py`**
+  - `Launcher.exe` and the new `DiabloGame.exe` hold only Python and pygame, so
+    game changes no longer need an export (`launcher.py`,
+    `tools/build_release.py`, `build_exe.bat`).
+
 ## [0.1.70] - December 23, 2026
 
 ### Fixed

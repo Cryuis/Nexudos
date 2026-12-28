@@ -30,6 +30,22 @@ Start the game with:
 python main.py
 ```
 
+### Launcher.exe and DiabloGame.exe
+
+The `.exe` files contain Python and pygame, not the game. They run the real
+`main.py`, so changing the game never requires exporting again.
+
+- **Launcher.exe** checks GitHub for the latest push to `main`, downloads the
+  files that changed into a `game` folder beside it, and runs
+  `game/main.py`. This is the only file another computer needs. Put it in an
+  empty folder; the first start downloads the whole game.
+- **DiabloGame.exe** runs the `main.py` beside it straight away, including
+  changes that are not pushed yet. It does not update anything.
+
+Run `build_exe.bat` to rebuild them only after changing `launcher.py` or adding
+a package to `requirements.txt`. Pushing either change to `main` also rebuilds
+them on GitHub and publishes them on the repository's Releases page.
+
 ### Game controls
 
 - **Left-click a tile:** Move there, routing around trees and practice dummies.
@@ -47,11 +63,17 @@ python main.py
   switches to a furnished room inside, with a plank floor, a stone hearth and
   firewood, a bed, a chest, a table with a stool, and a barrel and pots. Walk
   onto the doorway at the front of the room to step back outside. Click the
-  alchemy table to see discovered recipes. Find crafting materials to reveal
-  recipes for Healing Potions and Mana Potions. Put a potion on the belt, ready
-  it, and click the world to drink it.
-- **CHAR / QUESTS / MAP / INV / SPELLS:** Open that HUD panel. Click the
-  same button again, or press Escape, to close it.
+  chest to open the chest HUD containing a Pickaxe, Axe, Hoe, Spinach Seeds,
+  and a Watering Can; click an item or **TAKE ALL** to move it into your pack,
+  then select a belt slot and click a pack item to equip it. Click the alchemy
+  table to see discovered recipes. Find crafting materials to reveal recipes
+  for Healing Potions and Mana Potions. Put a potion on the belt, ready it, and
+  click the world to drink it.
+- **CHAR / QUESTS / MAP / INV / SPELLS:** Open that HUD panel. The active
+  button stays highlighted in gold. Click the same button again, or press
+  Escape, to close it.
+- **Number keys 1–7 and 0:** Ready or stow the matching numbered slot in the
+  HUD's belt. The readied slot uses its lit selected frame.
 - **MENU:** Pause the game and choose Resume or Quit.
 - **Hover a globe:** Read the current health or mana total.
 - **Belt slots:** Hover one of the item slots along the top of the HUD to read
