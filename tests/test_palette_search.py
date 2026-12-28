@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import Mock
 
 import pygame
 
@@ -40,6 +41,7 @@ class PaletteSearchTests(unittest.TestCase):
             self.editor.palette_rect(0).center
         )
 
+        self.editor.ground_painter = Mock()
         self.editor.paint_tile((3, 4))
 
         tile = self.editor.world["tiles"][4][3]

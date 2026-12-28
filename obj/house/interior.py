@@ -77,6 +77,8 @@ class HouseInterior:
 
     def __init__(self):
         self.world = new_world()
+        # World position of the drawing surface's top left corner.
+        self.draw_origin = (0, 0)
         self.border_tiles = set()
         self.blocked_tiles = set()
         self.furnishings = []
@@ -235,18 +237,21 @@ class HouseInterior:
     def is_blocked(self, grid_x, grid_y):
         return (grid_x, grid_y) in self.blocked_tiles
 
+    def _on_surface(self, point):
+        return (point[0] - self.draw_origin[0], point[1] - self.draw_origin[1])
+
     def draw_walls(self, surface):
         """Draw the two far walls and their corner posts."""
         for panel in self.wall_panels:
             draw_wall(
                 surface,
                 panel["length"],
-                panel["high"],
+                self._on_surface(panel["high"]),
                 descending=panel["descending"],
                 window_position=panel["window_position"],
             )
         for post_pos in self.corner_posts:
-            draw_corner_post(surface, post_pos, cutaway=False)
+            draw_corner_post(surface, self._on_surface(post_pos), cutaway=False)
 
     def _draw_front_closure(self, surface):
         """Draw the low front cutaway walls and doorway in front of the room."""
@@ -254,14 +259,14 @@ class HouseInterior:
             draw_cutaway_wall(
                 surface,
                 seg["length"],
-                seg["high"],
+                self._on_surface(seg["high"]),
                 descending=seg["descending"],
             )
         for post_pos in self.cutaway_posts:
-            draw_corner_post(surface, post_pos, cutaway=True)
+            draw_corner_post(surface, self._on_surface(post_pos), cutaway=True)
         surface.blit(
             self.door_image,
-            self.door_image.get_rect(midbottom=self.door_position),
+            self.door_image.get_rect(midbottom=self._on_surface(self.door_position)),
         )
 
     def _furnishing_depth(self, piece):
@@ -311,7 +316,7 @@ class HouseInterior:
 
     def _draw_piece(self, surface, piece):
         rect = self._piece_rect(piece)
-        surface.blit(piece["image"], rect)
+        surface.blit(piece["image"], self._on_surface(rect.topleft))
 
     def draw_furnishings(self, surface, player_position, before_player):
         """Draw furnishings (and front closure) on the correct side of the player."""

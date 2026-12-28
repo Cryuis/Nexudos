@@ -2,6 +2,34 @@
 
 All notable changes to this project will be documented here.
 
+## [0.1.74] - December 28, 2026
+
+### Added
+
+- **The big island**
+  - A new 240 x 195 world, nine times the size of the old one, laid out after the
+    concept map: walled town and market, docks, rice fields, farm plateau, cave
+    entrance, waterfalls, ruins, beaches, and three islands (`world.json`,
+    `tools/big_map/`).
+  - New scenery and ground: limestone mountains, palisades and towers, balangay
+    and bangka boats, stalls, ruins, palms, jungle trees, crops, sand, and an
+    animated sea (`obj/scenery/`, `assets/world/`, `assets/tiles/world/`).
+  - Boats at the ends of the piers sail to the islands and back. Places announce
+    their names and are labeled on the map panel (`main.py`, `obj/hud/hud.py`).
+
+### Changed
+
+- **Drawing large worlds**
+  - Only the area around the player is drawn, so the big world runs as fast as
+    the small one did. Different kinds of ground fade into each other
+    (`obj/terrain/terrain.py`, `main.py`).
+  - `world.json` uses a compact format. Older files are still read if they have
+    the new size.
+  - Buildings turn see-through only when they really hide the player.
+- **World editor**
+  - Works on the big map, lists the new scenery, and shows the whole map with
+    Tab (`world_editor/worldeditor.py`).
+
 ## [0.1.73] - December 28, 2026
 
 ### Changed

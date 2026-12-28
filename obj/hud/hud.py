@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pygame
 
-from obj.house.house import HOUSE_VARIANTS
 from obj.hud.chest_panel import ChestPanel, draw_item_count, load_icon, loot_icon
+from obj.terrain.terrain import build_overview
 
 
 HUD_DIR = Path(__file__).resolve().parents[2] / "assets" / "HUD"
@@ -136,14 +136,8 @@ GOLD_COLOR = (244, 196, 92)
 PANEL_EDGE = (184, 132, 54)
 PANEL_INNER_EDGE = (104, 66, 34)
 
-# Minimap colors.
-MINIMAP_VOID = (22, 18, 16)
-MINIMAP_FLOOR = (78, 68, 54)
-MINIMAP_BLOCKED = (104, 84, 58)
-MINIMAP_TREE = (46, 72, 42)
-MINIMAP_WATER = (44, 82, 108)
+# Player marker on the map.
 MINIMAP_PLAYER = (255, 214, 110)
-MINIMAP_HOUSE = (150, 112, 66)
 MINIMAP_PLAYER_EDGE = (20, 12, 6)
 
 
@@ -216,6 +210,7 @@ class Hud:
             for path in (HEALTH_LIQUID_PATH, MANA_LIQUID_PATH)
         )
         self._window_art = {}
+        self._overview = None
         self.width, self.height = self.panel.get_size()
         self.rect = pygame.Rect(0, 0, self.width, self.height)
         self.hud_height = self.height
@@ -565,6 +560,8 @@ class Hud:
 
     def toggle_panel(self, key):
         self.panel_key = None if self.panel_key == key else key
+        # Draw the map again each time it is opened.
+        self._overview = None
         self._clear_panel_hover()
 
     def _clear_panel_hover(self):
@@ -1264,8 +1261,11 @@ class Hud:
     # ------------------------------------------------------------------
     def _draw_panel(self, screen, player, world, scene):
         self._panel_buttons = []
-        width = min(screen.get_width() - 60, round(440 * self.scale))
-        preferred_height = 320
+        width = min(
+            screen.get_width() - 60,
+            round((680 if self.panel_key == "map" else 440) * self.scale),
+        )
+        preferred_height = 530 if self.panel_key == "map" else 320
         height = min(
             screen.get_height() - self.hud_height - 40,
             round(preferred_height * self.scale),
@@ -1546,43 +1546,33 @@ class Hud:
             (8, 6, 5),
             (left - 4, top - 4, map_width + 8, map_height + 8),
         )
-        # One pixel per tile, then enlarge.
-        image = pygame.Surface((world_width, world_height))
-        houses = []
-        for grid_y, row in enumerate(tiles):
-            for grid_x, tile in enumerate(row):
-                image.set_at((grid_x, grid_y), self._map_tile_color(tile, scene))
-                if tile.get("object") in HOUSE_VARIANTS:
-                    houses.append((grid_x, grid_y, tile["object"]))
-        for grid_x, grid_y, name in houses:
-            image.fill(
-                MINIMAP_HOUSE, ((grid_x, grid_y), HOUSE_VARIANTS[name]["footprint"])
-            )
+        if self._overview is None or self._overview[0] is not world:
+            self._overview = (world, build_overview(world))
         screen.blit(
-            pygame.transform.scale(image, (map_width, map_height)), (left, top)
+            pygame.transform.scale(self._overview[1], (map_width, map_height)),
+            (left, top),
         )
+        for place in world.get("places", ()):
+            # Just the short name; the English one would crowd the map.
+            name = place["name"].split(" (")[0]
+            label = self.log_font.render(name, True, TEXT_COLOR)
+            rect = label.get_rect(
+                center=(
+                    round(left + (place["at"][0] + 0.5) * tile_size),
+                    round(top + (place["at"][1] + 0.5) * tile_size),
+                )
+            )
+            rect.clamp_ip((left, top, map_width, map_height))
+            outline = self.log_font.render(name, True, (12, 8, 6))
+            for offset in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                screen.blit(outline, rect.move(offset))
+            screen.blit(label, rect)
         marker = (
             round(left + (player.x + 0.5) * tile_size),
             round(top + (player.y + 0.5) * tile_size),
         )
         pygame.draw.circle(screen, MINIMAP_PLAYER_EDGE, marker, 5)
         pygame.draw.circle(screen, MINIMAP_PLAYER, marker, 3)
-
-    @staticmethod
-    def _map_tile_color(tile, scene):
-        if tile.get("object") in HOUSE_VARIANTS:
-            return MINIMAP_BLOCKED
-        if tile.get("object") not in (None, "weed"):
-            return MINIMAP_BLOCKED
-        if tile.get("tree"):
-            return MINIMAP_TREE
-        if tile.get("practice_dummy"):
-            return (126, 84, 70)
-        if "water" in str(tile.get("ground")):
-            return MINIMAP_WATER
-        if tile.get("ground") is not None:
-            return MINIMAP_FLOOR
-        return MINIMAP_VOID
 
     def _draw_menu_panel(self, screen, content):
         note = self.font.render("Game paused.", True, TEXT_COLOR)

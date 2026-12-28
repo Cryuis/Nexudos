@@ -2,12 +2,14 @@
 
 import json
 from pathlib import Path
+import re
 
 import pygame
 
 from obj.fence.fence import FENCE_VARIANTS
 from obj.house.house import HOUSE_VARIANTS
 from obj.rock.rock import ROCK_OBJECT, SMALL_ROCK_OBJECT
+from obj.scenery.scenery import SCENERY_VARIANTS
 from obj.statue.statue import STATUE_VARIANTS
 from obj.tent.tent import TENT_VARIANTS
 from obj.weed.weed import WEED_OBJECT
@@ -35,20 +37,69 @@ SUPPORTED_WORLD_OBJECTS = (
     | frozenset(STATUE_VARIANTS)
     | frozenset(TENT_VARIANTS)
     | frozenset(HOUSE_VARIANTS)
+    | frozenset(SCENERY_VARIANTS)
     | {PLAYER_TENT_OBJECT}
     | {ROCK_OBJECT}
     | {SMALL_ROCK_OBJECT}
     | {WEED_OBJECT}
 )
 
-GRID_WIDTH = 80
-GRID_HEIGHT = 65
+GRID_WIDTH = 240
+GRID_HEIGHT = 195
 TILE_WIDTH = 50
 TILE_HEIGHT = 25
 HALF_TILE_WIDTH = TILE_WIDTH // 2
 HALF_TILE_HEIGHT = TILE_HEIGHT // 2
 
+# The compact file format written since the big map. In memory a world always
+# has the same shape as before: rows of tile dictionaries.
+COMPACT_FILE_VERSION = 2
+# Extra information about the map that is kept as it is.
+WORLD_DETAILS = ("spawn", "npc_home", "places", "travel")
+
+# Every water picture comes in this many frames.
+WATER_FRAME_COUNT = 3
+RIVER_FRAMES = tuple(f"assets/tiles/water{i}.png" for i in range(1, 4))
+WATER_FAMILIES = frozenset(
+    ("sea_deep", "sea", "sea_shallow", "reef", "river", "old_water")
+)
+# Ground that cannot be walked on, besides water.
+SOLID_FAMILIES = frozenset(("rock",))
+_FAMILY_PATTERN = re.compile(r"assets/tiles/world/(.+?)_\d(?:_f\d)?\.png$")
+
 _SOURCE_IMAGES = {}
+_VALID_REFERENCES = set()
+_FAMILIES = {}
+
+
+def ground_family(tile_reference):
+    """The kind of ground, such as "sand" or "sea"; None for older tiles."""
+    if not isinstance(tile_reference, str):
+        return None
+    if tile_reference not in _FAMILIES:
+        match = _FAMILY_PATTERN.match(tile_reference)
+        _FAMILIES[tile_reference] = (
+            match.group(1)
+            if match
+            else "old_water" if tile_reference in RIVER_FRAMES else None
+        )
+    return _FAMILIES[tile_reference]
+
+
+def is_water_ground(tile_reference):
+    return ground_family(tile_reference) in WATER_FAMILIES
+
+
+def is_solid_ground(tile_reference):
+    return ground_family(tile_reference) in SOLID_FAMILIES
+
+
+def water_frame_asset(tile_reference, frame):
+    """The picture of a water tile in one frame of its animation."""
+    frame %= WATER_FRAME_COUNT
+    if tile_reference in RIVER_FRAMES:
+        return RIVER_FRAMES[frame]
+    return f"{tile_reference[:-5]}{frame}.png"
 
 
 def new_world():
@@ -94,6 +145,19 @@ def resolve_tile_path(asset_path):
 
 
 def validate_tile_reference(tile_reference):
+    """Check a tile reference, remembering the ones that are fine."""
+    key = (
+        tile_reference_key(tile_reference)
+        if isinstance(tile_reference, (str, dict))
+        else None
+    )
+    if key in _VALID_REFERENCES:
+        return
+    _check_tile_reference(tile_reference)
+    _VALID_REFERENCES.add(key)
+
+
+def _check_tile_reference(tile_reference):
     if isinstance(tile_reference, str):
         resolve_tile_path(tile_reference)
         return
@@ -223,12 +287,91 @@ def validate_world(world):
     return world
 
 
+def expand_world(data):
+    """Turn a compact map file into rows of tile dictionaries."""
+    if data.get("format") != WORLD_FORMAT:
+        raise ValueError("World file has an unsupported format.")
+    if data.get("width") != GRID_WIDTH or data.get("height") != GRID_HEIGHT:
+        raise ValueError(
+            f"World dimensions must be {GRID_WIDTH} by {GRID_HEIGHT}."
+        )
+    world = new_world()
+    tiles = world["tiles"]
+    palette = data["palette"]
+    if len(data["ground"]) != GRID_HEIGHT or any(
+        len(row) != GRID_WIDTH for row in data["ground"]
+    ):
+        raise ValueError("World ground does not match its dimensions.")
+    for tile_row, ground_row in zip(tiles, data["ground"]):
+        for tile, index in zip(tile_row, ground_row):
+            tile["ground"] = palette[index]
+    for x, y, index in data["overlays"]:
+        tiles[y][x]["overlay"] = palette[index]
+    for x, y in data["trees"]:
+        tiles[y][x]["tree"] = True
+    for x, y in data["practice_dummies"]:
+        tiles[y][x]["practice_dummy"] = True
+    for name, places in data["objects"].items():
+        for x, y in places:
+            tiles[y][x]["object"] = name
+    for key in WORLD_DETAILS:
+        if key in data:
+            world[key] = data[key]
+    return world
+
+
+def compact_world(world):
+    """The opposite of expand_world."""
+    palette, numbers = [], {}
+
+    def number(reference):
+        key = None if reference is None else tile_reference_key(reference)
+        if key not in numbers:
+            numbers[key] = len(palette)
+            palette.append(reference)
+        return numbers[key]
+
+    ground, overlays, trees, dummies, objects = [], [], [], [], {}
+    for y, row in enumerate(world["tiles"]):
+        ground.append([number(tile["ground"]) for tile in row])
+        for x, tile in enumerate(row):
+            if tile["overlay"] is not None:
+                overlays.append([x, y, number(tile["overlay"])])
+            if tile["tree"]:
+                trees.append([x, y])
+            if tile["practice_dummy"]:
+                dummies.append([x, y])
+            if tile["object"] is not None:
+                objects.setdefault(tile["object"], []).append([x, y])
+    data = {
+        "format": WORLD_FORMAT,
+        "version": COMPACT_FILE_VERSION,
+        "width": GRID_WIDTH,
+        "height": GRID_HEIGHT,
+    }
+    data.update({key: world[key] for key in WORLD_DETAILS if key in world})
+    data.update(
+        palette=palette,
+        ground=ground,
+        overlays=overlays,
+        trees=trees,
+        practice_dummies=dummies,
+        objects=dict(sorted(objects.items())),
+    )
+    return data
+
+
 def load_world(path=WORLD_PATH):
     path = Path(path)
     if not path.exists():
         return new_world()
 
     world = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(world, dict) and world.get("version") == COMPACT_FILE_VERSION:
+        try:
+            world = expand_world(world)
+        except (KeyError, IndexError, TypeError) as error:
+            raise ValueError(f"World file is damaged: {error!r}") from error
     return validate_world(world)
 
 
@@ -238,7 +381,26 @@ def save_world(world, path=WORLD_PATH):
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = path.with_suffix(path.suffix + ".tmp")
     temporary_path.write_text(
-        json.dumps(world, indent=2) + "\n",
+        _compact_text(compact_world(world)),
         encoding="utf-8",
     )
     temporary_path.replace(path)
+
+
+def _compact_text(data):
+    """Write one line per map row, which keeps the file small but diffable."""
+    lines = []
+    for key, value in data.items():
+        if key == "ground":
+            rows = ",\n".join(json.dumps(row, separators=(",", ":")) for row in value)
+            text = f"[\n{rows}\n]"
+        elif key == "objects":
+            rows = ",\n".join(
+                f"{json.dumps(name)}:{json.dumps(places, separators=(',', ':'))}"
+                for name, places in value.items()
+            )
+            text = f"{{\n{rows}\n}}"
+        else:
+            text = json.dumps(value, separators=(",", ":"))
+        lines.append(f"{json.dumps(key)}:{text}")
+    return "{\n" + ",\n".join(lines) + "\n}\n"

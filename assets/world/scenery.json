@@ -1,0 +1,330 @@
+{
+ "scenery": {
+  "mountain_large": {
+   "label": "Mountain (large)",
+   "footprint": 9,
+   "anchor": [
+    159,
+    245
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "mountain_medium": {
+   "label": "Mountain (medium)",
+   "footprint": 7,
+   "anchor": [
+    127,
+    197
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "mountain_small": {
+   "label": "Mountain (small)",
+   "footprint": 5,
+   "anchor": [
+    79,
+    125
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "crag": {
+   "label": "Crag",
+   "footprint": 3,
+   "anchor": [
+    51,
+    77
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "crag_small": {
+   "label": "Crag (small)",
+   "footprint": 2,
+   "anchor": [
+    38,
+    58
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "cave": {
+   "label": "Cave entrance",
+   "footprint": 7,
+   "anchor": [
+    120,
+    183
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "waterfall": {
+   "label": "Waterfall",
+   "footprint": 5,
+   "anchor": [
+    93,
+    171
+   ],
+   "frames": 3,
+   "kind": "solid"
+  },
+  "palisade_x": {
+   "label": "Palisade \\",
+   "footprint": 1,
+   "anchor": [
+    35,
+    71
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "palisade_y": {
+   "label": "Palisade /",
+   "footprint": 1,
+   "anchor": [
+    35,
+    71
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "gate_post": {
+   "label": "Gate post",
+   "footprint": 1,
+   "anchor": [
+    30,
+    108
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "guard_tower": {
+   "label": "Guard tower",
+   "footprint": 3,
+   "anchor": [
+    88,
+    176
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "lookout": {
+   "label": "Lookout tower",
+   "footprint": 5,
+   "anchor": [
+    104,
+    356
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "granary": {
+   "label": "Rice granary",
+   "footprint": 3,
+   "anchor": [
+    104,
+    164
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "stall_red": {
+   "label": "Market stall (red)",
+   "footprint": 3,
+   "anchor": [
+    64,
+    83
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "stall_blue": {
+   "label": "Market stall (blue)",
+   "footprint": 3,
+   "anchor": [
+    64,
+    83
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "balangay_x": {
+   "label": "Balangay \\",
+   "footprint": 7,
+   "anchor": [
+    117,
+    64
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "balangay_y": {
+   "label": "Balangay /",
+   "footprint": 7,
+   "anchor": [
+    117,
+    64
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "bangka_x": {
+   "label": "Bangka \\",
+   "footprint": 3,
+   "anchor": [
+    83,
+    69
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "bangka_y": {
+   "label": "Bangka /",
+   "footprint": 3,
+   "anchor": [
+    83,
+    53
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "ruin_wall": {
+   "label": "Ruined wall",
+   "footprint": 1,
+   "anchor": [
+    39,
+    77
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "ruin_gate": {
+   "label": "Ruined gate",
+   "footprint": 3,
+   "anchor": [
+    62,
+    123
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "burial_jar": {
+   "label": "Burial jar",
+   "footprint": 1,
+   "anchor": [
+    36,
+    52
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "anito": {
+   "label": "Anito figure",
+   "footprint": 1,
+   "anchor": [
+    33,
+    64
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "torch": {
+   "label": "Torch",
+   "footprint": 1,
+   "anchor": [
+    17,
+    73
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "boathouse": {
+   "label": "Boathouse",
+   "footprint": 5,
+   "anchor": [
+    109,
+    94
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "bamboo": {
+   "label": "Bamboo",
+   "footprint": 1,
+   "anchor": [
+    55,
+    150
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "banana": {
+   "label": "Banana plant",
+   "footprint": 1,
+   "anchor": [
+    50,
+    92
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "rice_green": {
+   "label": "Rice (green)",
+   "footprint": 1,
+   "anchor": [
+    30,
+    37
+   ],
+   "frames": 1,
+   "kind": "crop"
+  },
+  "rice_gold": {
+   "label": "Rice (ripe)",
+   "footprint": 1,
+   "anchor": [
+    30,
+    37
+   ],
+   "frames": 1,
+   "kind": "crop"
+  },
+  "taro": {
+   "label": "Taro",
+   "footprint": 1,
+   "anchor": [
+    30,
+    37
+   ],
+   "frames": 1,
+   "kind": "crop"
+  }
+ },
+ "trees": {
+  "palm_0": [
+   75,
+   170
+  ],
+  "palm_1": [
+   75,
+   170
+  ],
+  "palm_2": [
+   75,
+   170
+  ],
+  "jungle_0": [
+   65,
+   156
+  ],
+  "jungle_1": [
+   65,
+   156
+  ],
+  "jungle_2": [
+   65,
+   156
+  ]
+ }
+}

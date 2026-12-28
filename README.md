@@ -3,12 +3,11 @@
 An isometric action RPG prototype made with Python and Pygame Community
 Edition (pygame-ce).
 
-The current farm world is an 80 x 65 tile map. The original settlement sits
-near the center, with generated grassland, trees, boulders, and decorative
-weeds around it. A small pond in the northwest grassland is fed by a winding
-river from the west edge. Water animates with subtle ripples, has a marked
-shoreline, blocks movement, and can also be painted from the world editor
-palette.
+The world is a large island of 240 x 195 tiles. A walled town with a market
+stands at the mouth of a river, with rice fields to the west, a farm plateau and
+a cave to the north, limestone mountains with waterfalls and old ruins beyond,
+docks on the east coast, and three smaller islands offshore. Open the **MAP**
+panel to see all of it with the names of its places.
 
 ## Screenshot
 
@@ -69,6 +68,8 @@ them on GitHub and publishes them on the repository's Releases page.
   table to see discovered recipes. Find crafting materials to reveal recipes
   for Healing Potions and Mana Potions. Put a potion on the belt, ready it, and
   click the world to drink it.
+- **Sail to the islands:** Walk to the torch at the end of a pier. The boat
+  takes you across; walk to the end of the island's pier to come back.
 - **CHAR / QUESTS / MAP / INV / SPELLS:** Open that HUD panel. The active
   button stays highlighted in gold. Click the same button again, or press
   Escape, to close it.
@@ -108,6 +109,8 @@ python world_editor/worldeditor.py
 - **Pan the map:** Drag with the middle mouse button, use the arrow keys, or
   scroll the wheel while the pointer is over the map (Shift+wheel pans sideways).
 - **Export:** Press **Ctrl+S** or click **Export World** to save `world.json`.
+- **See the whole map:** Press **Tab**, then click where you want to go.
+- **Move faster:** Hold Shift with the arrow keys.
 - **Reload:** Press **L** or click **Load Exported World**.
 - **New map:** Press **N** or click **New Empty World**.
 - **Escape:** Quit.
@@ -126,6 +129,10 @@ both `assets/tiles/outdoor.png` and the newer `assets/tiles/outdoor_2.png` are
 available in the searchable palette.
 The editor displays tile outlines to help with placement; they are hidden during
 gameplay.
+
+`tools/big_map/build_world.py` lays out the whole island again from scratch. It
+replaces `world.json`, including everything painted in the editor. The other
+files there paint the scenery and ground tiles.
 
 The editor and game share `world.json`: export your edits before starting the
 game to play the updated map.

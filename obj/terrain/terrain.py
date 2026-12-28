@@ -1,0 +1,305 @@
+"""Ground drawing for maps too large to keep as one picture.
+
+The ground is painted in square chunks the first time each comes into view, and
+the chunks used longest ago are forgotten. Neighboring kinds of ground fade into
+each other, and the sea gets surf along its shores.
+"""
+
+from collections import OrderedDict
+import math
+
+import pygame
+
+from obj.house.house import HOUSE_VARIANTS
+from obj.scenery.scenery import (
+    CROP_VARIANTS,
+    SCENERY_VARIANTS,
+    Scenery,
+    load_world_art,
+)
+from world_editor.world_data import (
+    GRID_HEIGHT,
+    GRID_WIDTH,
+    HALF_TILE_HEIGHT,
+    HALF_TILE_WIDTH,
+    WATER_FRAME_COUNT,
+    ground_family,
+    is_water_ground,
+    tile_reference_key,
+    water_frame_asset,
+)
+
+
+CHUNK_SIZE = 512
+MAX_CHUNKS = 110
+VOID_COLOR = "#111012"
+EMPTY_TILE_COLOR = "#171618"
+# Higher ground spills over the edges of lower ground.
+FADE_ORDER = {
+    "sea_deep": 0,
+    "sea": 1,
+    "reef": 2,
+    "sea_shallow": 3,
+    "river": 3,
+    "sand": 4,
+    "rock": 5,
+    "plaza": 6,
+    "road": 7,
+    "grass": 8,
+    "jungle_floor": 9,
+}
+SURF_GROUND = frozenset(("sea", "sea_shallow", "reef"))
+# Tile sides in the order of the edge pictures, with the tile beyond each.
+SIDES = ((0, -1), (1, 0), (0, 1), (-1, 0))
+
+
+# Colors of the overview map.
+OVERVIEW_VOID = (22, 18, 16)
+OVERVIEW_OLD_GROUND = (78, 68, 54)
+OVERVIEW_GROUND = {
+    "sea_deep": (18, 48, 72),
+    "sea": (28, 76, 98),
+    "sea_shallow": (62, 128, 128),
+    "reef": (70, 104, 104),
+    "river": (44, 98, 112),
+    "old_water": (44, 82, 108),
+    "sand": (176, 154, 108),
+    "road": (138, 108, 72),
+    "plaza": (124, 110, 84),
+    "rock": (104, 100, 92),
+    "grass": (72, 88, 44),
+    "jungle_floor": (48, 66, 32),
+    "field_soil": (98, 70, 44),
+    "paddy": (84, 112, 62),
+    "dock_x": (120, 84, 52),
+    "dock_y": (120, 84, 52),
+}
+OVERVIEW_TREE = (38, 58, 30)
+OVERVIEW_HOUSE = (168, 124, 70)
+OVERVIEW_WALL = (84, 54, 34)
+OVERVIEW_ROCK = (132, 128, 118)
+OVERVIEW_CROPS = {
+    "rice_green": (92, 128, 56),
+    "rice_gold": (180, 146, 66),
+    "taro": (104, 84, 70),
+}
+ROCK_SCENERY = frozenset(
+    (
+        "mountain_large",
+        "mountain_medium",
+        "mountain_small",
+        "crag",
+        "crag_small",
+        "cave",
+    )
+)
+
+
+def build_overview(world):
+    """A small picture of the whole world, one pixel for each tile."""
+    tiles = world["tiles"]
+    image = pygame.Surface((len(tiles[0]), len(tiles)))
+    marks = []
+    for grid_y, row in enumerate(tiles):
+        for grid_x, tile in enumerate(row):
+            if tile["tree"]:
+                color = OVERVIEW_TREE
+            elif tile["ground"] is None:
+                color = OVERVIEW_VOID
+            else:
+                color = OVERVIEW_GROUND.get(
+                    ground_family(tile["ground"]), OVERVIEW_OLD_GROUND
+                )
+            image.set_at((grid_x, grid_y), color)
+            if tile["object"] is not None:
+                marks.append((grid_x, grid_y, tile["object"]))
+    for grid_x, grid_y, name in marks:
+        size = (1, 1)
+        if name in HOUSE_VARIANTS:
+            color, size = OVERVIEW_HOUSE, HOUSE_VARIANTS[name]["footprint"]
+        elif name in OVERVIEW_CROPS:
+            color = OVERVIEW_CROPS[name]
+        elif name == "waterfall":
+            continue
+        elif name in SCENERY_VARIANTS:
+            color = OVERVIEW_ROCK if name in ROCK_SCENERY else OVERVIEW_WALL
+            size = (SCENERY_VARIANTS[name]["footprint"],) * 2
+        elif name in ("rock", "small_rock"):
+            color = OVERVIEW_ROCK
+        else:
+            continue
+        image.fill(color, ((grid_x, grid_y), size))
+    return image
+
+
+def tile_center(grid_x, grid_y):
+    return (
+        (grid_x - grid_y) * HALF_TILE_WIDTH + GRID_HEIGHT * HALF_TILE_WIDTH,
+        (grid_x + grid_y + 1) * HALF_TILE_HEIGHT,
+    )
+
+
+def tiles_in_rect(rect, inside_only=True):
+    """Yield (x, y) of the tiles centered in a world rectangle, back to front."""
+    first_sum = math.ceil(rect.top / HALF_TILE_HEIGHT) - 1
+    last_sum = math.floor(rect.bottom / HALF_TILE_HEIGHT) - 1
+    first_gap = math.ceil(rect.left / HALF_TILE_WIDTH) - GRID_HEIGHT
+    last_gap = math.floor(rect.right / HALF_TILE_WIDTH) - GRID_HEIGHT
+    for total in range(first_sum, last_sum + 1):
+        start = first_gap + ((first_gap + total) & 1)
+        for gap in range(start, last_gap + 1, 2):
+            grid_x = (total + gap) // 2
+            grid_y = total - grid_x
+            if not inside_only or (
+                0 <= grid_x < GRID_WIDTH and 0 <= grid_y < GRID_HEIGHT
+            ):
+                yield grid_x, grid_y
+
+
+class GroundPainter:
+    def __init__(self, get_tile_image, scenery=None):
+        self.get_tile_image = get_tile_image
+        self.scenery = scenery or Scenery()
+        self.world = None
+        self.chunks = OrderedDict()
+        self._wet_chunks = {}
+        self._edges = [load_world_art(f"edge_{side}.png") for side in range(4)]
+        self._surf = [
+            [load_world_art(f"surf_{side}_{frame}.png") for frame in range(3)]
+            for side in range(4)
+        ]
+        self._spill_cache = {}
+
+    def forget(self):
+        self.chunks.clear()
+        self._wet_chunks.clear()
+
+    def forget_tile(self, grid_x, grid_y):
+        """Repaint the chunks around a tile that was edited."""
+        center_x, center_y = tile_center(grid_x, grid_y)
+        near = pygame.Rect(0, 0, 160, 120)
+        near.center = (center_x, center_y)
+        for key in list(self.chunks):
+            area = pygame.Rect(
+                key[0] * CHUNK_SIZE, key[1] * CHUNK_SIZE, CHUNK_SIZE, CHUNK_SIZE
+            )
+            if area.colliderect(near):
+                del self.chunks[key]
+                self._wet_chunks.pop(key[:2], None)
+
+    def draw(self, surface, world, view, water_frame=0):
+        """Paint the part of the world inside view at the surface's top left."""
+        if world is not self.world:
+            self.world = world
+            self.forget()
+        frame = water_frame % WATER_FRAME_COUNT
+        columns = range(view.left // CHUNK_SIZE, (view.right - 1) // CHUNK_SIZE + 1)
+        rows = range(view.top // CHUNK_SIZE, (view.bottom - 1) // CHUNK_SIZE + 1)
+        visible = [(column, row) for row in rows for column in columns]
+        for column, row in visible:
+            surface.blit(
+                self._chunk(column, row, frame),
+                (column * CHUNK_SIZE - view.left, row * CHUNK_SIZE - view.top),
+            )
+        # Paint one upcoming chunk per frame, so that waves and walking never
+        # have to wait for many new chunks at once.
+        ahead = [(c, r, f) for f in range(WATER_FRAME_COUNT) for c, r in visible]
+        ahead += [
+            (column, row, frame)
+            for row in range(rows.start - 1, rows.stop + 1)
+            for column in range(columns.start - 1, columns.stop + 1)
+        ]
+        for column, row, later in ahead:
+            if self._key(column, row, later) not in self.chunks:
+                self._chunk(column, row, later)
+                break
+        while len(self.chunks) > MAX_CHUNKS:
+            self.chunks.popitem(last=False)
+
+    def _key(self, column, row, frame):
+        # Chunks without water look the same in every frame.
+        return (column, row, frame if self._wet_chunks.get((column, row), True) else 0)
+
+    def _chunk(self, column, row, frame):
+        key = self._key(column, row, frame)
+        chunk = self.chunks.get(key)
+        if chunk is None:
+            chunk, wet = self._paint(column, row, frame)
+            self._wet_chunks[(column, row)] = wet
+            key = self._key(column, row, frame)
+            self.chunks[key] = chunk
+        self.chunks.move_to_end(key)
+        return chunk
+
+    def _ground(self, grid_x, grid_y):
+        # Beyond the edge the last tile carries on, so the world has no rim.
+        row = self.world["tiles"][max(0, min(GRID_HEIGHT - 1, grid_y))]
+        return row[max(0, min(GRID_WIDTH - 1, grid_x))]["ground"]
+
+    def _spill(self, reference, side):
+        """A neighbor's ground, fading out from one side of the tile."""
+        key = (tile_reference_key(reference), side)
+        if key not in self._spill_cache:
+            image = self.get_tile_image(reference).convert_alpha()
+            image.blit(
+                self._edges[side], (0, 0), special_flags=pygame.BLEND_RGBA_MULT
+            )
+            self._spill_cache[key] = image
+        return self._spill_cache[key]
+
+    def _paint(self, column, row, frame):
+        left, top = column * CHUNK_SIZE, row * CHUNK_SIZE
+        chunk = pygame.Surface((CHUNK_SIZE, CHUNK_SIZE)).convert()
+        chunk.fill(VOID_COLOR)
+        area = pygame.Rect(left, top, CHUNK_SIZE, CHUNK_SIZE).inflate(60, 40)
+        wet = False
+        for grid_x, grid_y in tiles_in_rect(area, inside_only=False):
+            ground = self._ground(grid_x, grid_y)
+            center_x, center_y = tile_center(grid_x, grid_y)
+            center = (center_x - left, center_y - top)
+            if ground is None:
+                if 0 <= grid_x < GRID_WIDTH and 0 <= grid_y < GRID_HEIGHT:
+                    pygame.draw.polygon(
+                        chunk,
+                        EMPTY_TILE_COLOR,
+                        (
+                            (center[0], center[1] - HALF_TILE_HEIGHT),
+                            (center[0] + HALF_TILE_WIDTH, center[1]),
+                            (center[0], center[1] + HALF_TILE_HEIGHT),
+                            (center[0] - HALF_TILE_WIDTH, center[1]),
+                        ),
+                    )
+                continue
+            water = is_water_ground(ground)
+            if water:
+                wet = True
+                ground = water_frame_asset(ground, frame + grid_x + grid_y * 2)
+            image = self.get_tile_image(ground)
+            rect = image.get_rect(center=center)
+            chunk.blit(image, rect)
+            family = ground_family(ground)
+            level = FADE_ORDER.get(family)
+            if level is not None:
+                for side, (step_x, step_y) in enumerate(SIDES):
+                    other = self._ground(grid_x + step_x, grid_y + step_y)
+                    other_family = ground_family(other)
+                    other_level = FADE_ORDER.get(other_family)
+                    if other_level is None or other_level <= level:
+                        continue
+                    if is_water_ground(other):
+                        other = water_frame_asset(other, frame)
+                    elif family in SURF_GROUND:
+                        chunk.blit(self._surf[side][frame], rect)
+                    chunk.blit(self._spill(other, side), rect)
+            if 0 <= grid_x < GRID_WIDTH and 0 <= grid_y < GRID_HEIGHT:
+                overlay = self.world["tiles"][grid_y][grid_x]["overlay"]
+                if overlay is not None:
+                    image = self.get_tile_image(overlay)
+                    chunk.blit(image, image.get_rect(center=center))
+        # Crops are taller than a tile, so they go on after all the soil.
+        for grid_x, grid_y in tiles_in_rect(area.inflate(40, 60)):
+            crop = self.world["tiles"][grid_y][grid_x].get("object")
+            if crop in CROP_VARIANTS:
+                center_x, center_y = tile_center(grid_x, grid_y)
+                self.scenery.draw(chunk, (center_x - left, center_y - top), crop)
+        return chunk, wet

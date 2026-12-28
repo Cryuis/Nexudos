@@ -7,6 +7,7 @@ import pygame
 from main import GridGame
 from obj.fence.fence import FENCE_VARIANTS, Fence
 from obj.house.house import (
+    HOUSE_VARIANTS,
     House,
     collision_tiles,
     footprint_tiles,
@@ -15,6 +16,7 @@ from obj.house.house import (
 )
 from obj.house.interior import HouseInterior
 from obj.player_tent.player_tent import PlayerTent
+from obj.scenery.scenery import SCENERY_VARIANTS
 from obj.statue.statue import STATUE_VARIANTS, Statue
 from obj.tent.tent import TENT_VARIANTS, Tent, tent_collision_tiles
 from world_editor.world_data import (
@@ -193,6 +195,9 @@ class SettlementObjectTests(unittest.TestCase):
         interior = HouseInterior()
         surface = pygame.Surface((2000, 1200), pygame.SRCALPHA)
         door_rect = interior.door_image.get_rect(midbottom=interior.door_position)
+        # The surface shows the part of the world around the door.
+        interior.draw_origin = (door_rect.centerx - 1000, door_rect.centery - 600)
+        door_rect.center = (1000, 600)
 
         # Simulate a bright marker drawn as the player behind the door.
         interior.draw_furnishings(surface, interior.spawn_tile, before_player=True)
@@ -308,8 +313,8 @@ class SettlementObjectTests(unittest.TestCase):
             for cell in row
             if cell.get("object") is not None
         }
-        self.assertTrue(any(obj in FENCE_VARIANTS for obj in objects))
-        self.assertTrue(any(obj in STATUE_VARIANTS for obj in objects))
+        self.assertTrue(any(obj in HOUSE_VARIANTS for obj in objects))
+        self.assertTrue(any(obj in SCENERY_VARIANTS for obj in objects))
 
         self.game.world = world
         self.game._rock_collision_world = None
@@ -318,9 +323,10 @@ class SettlementObjectTests(unittest.TestCase):
         self.game._footprint_blocked_tiles = set()
         self.game._house_doors = None
         self.game._house_doors_world = None
-        path = self.game.find_path((50, 32), (25, 39))
+        spawn = tuple(world["spawn"])
+        path = self.game.find_path(spawn, (spawn[0], 121))
         self.assertIsNotNone(path)
-        self.assertEqual((25, 39), path[-1])
+        self.assertEqual((spawn[0], 121), path[-1])
 
 
 if __name__ == "__main__":

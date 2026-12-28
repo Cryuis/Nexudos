@@ -9,7 +9,6 @@ import pygame
 
 from obj.fence.fence import FENCE_VARIANTS, Fence
 from obj.house.house import (
-    HOUSE_FOOTPRINT,
     HOUSE_VARIANTS,
     House,
     collision_tiles,
@@ -40,20 +39,36 @@ from obj.player_tent.player_tent import (
 )
 from obj.npc.npc import NPC, NPC_HOME_TILE
 from obj.pr_dummy.pr_dummy import PracticeDummy
+from obj.scenery.scenery import (
+    CROP_VARIANTS,
+    SCENERY_VARIANTS,
+    Scenery,
+    scenery_tiles,
+    sprite_covers,
+)
 from obj.statue.statue import STATUE_VARIANTS, Statue
 from obj.tent.tent import TENT_VARIANTS, Tent, tent_collision_tiles
-from obj.tree.tree import TREE_FALL_DURATION, TREE_SHAKE_DURATION, Tree
+from obj.terrain.terrain import GroundPainter, tiles_in_rect
+from obj.tree.tree import (
+    TREE_FALL_DURATION,
+    TREE_SHAKE_DURATION,
+    Tree,
+    tree_variant,
+)
 from obj.weed.weed import WEED_OBJECT, Weed
 from world_editor.world_data import (
     GRID_HEIGHT,
     GRID_WIDTH,
     HALF_TILE_HEIGHT,
     HALF_TILE_WIDTH,
+    PLAYER_TENT_OBJECT,
     TILE_HEIGHT,
     TILE_WIDTH,
+    ground_family,
+    is_solid_ground,
+    is_water_ground,
     load_tile_image,
     load_world,
-    PLAYER_TENT_OBJECT,
     tile_reference_key,
 )
 
@@ -66,6 +81,16 @@ MAX_WINDOW_HEIGHT = 720
 # The view shrinks to fit small worlds; otherwise the camera scrolls.
 WINDOW_WIDTH = min(MAX_WINDOW_WIDTH, WORLD_PIXEL_WIDTH)
 WINDOW_HEIGHT = min(MAX_WINDOW_HEIGHT, WORLD_PIXEL_HEIGHT)
+MIN_ZOOM = 0.8
+MAX_ZOOM = 1.6
+# How far around the view to look for ordinary objects: trees below the view
+# still reach into it with their crowns.
+OBJECT_REACH = 100
+OBJECT_REACH_BELOW = 190
+# Searching for a way stops after this many tiles, so a click on the far side of
+# a river cannot freeze the game while it explores the whole island.
+MAX_PATH_TILES = 6000
+MAX_NEAREST_TILES = 2500
 MELEE_DAMAGE = 10
 MELEE_ATTACK_INTERVAL = 0.6
 ATTACK_EFFECT_DURATION = 0.16
@@ -103,10 +128,6 @@ WOOD_TILE = "assets/tiles/settlement/wood_floor_0.png"
 SAPLING_ASSET = SAPLING_TILE
 WOOD_ASSET = WOOD_TILE
 TILLED_SOIL_TILE = "assets/tiles/settlement/tilled.png"
-WATER_ANIMATION_FRAMES = tuple(
-    f"assets/tiles/water{variant}.png" for variant in range(1, 4)
-)
-WATER_TILE_ASSETS = set(WATER_ANIMATION_FRAMES)
 WATER_FRAME_DURATION = 0.32
 # Tilled soil that has been watered; used for freshly worked/watered ground.
 TILLED_WET_TILE = "assets/tiles/settlement/tilled_wet.png"
@@ -330,6 +351,31 @@ class _LeafParticle:
         return getattr(self, key, default)
 
 
+def large_object_footprint(variant):
+    if variant in HOUSE_VARIANTS:
+        return HOUSE_VARIANTS[variant]["footprint"]
+    size = SCENERY_VARIANTS[variant]["footprint"]
+    return size, size
+
+
+def is_large_object(variant):
+    return variant in HOUSE_VARIANTS or (
+        variant in SCENERY_VARIANTS and SCENERY_VARIANTS[variant]["footprint"] > 1
+    )
+
+
+class WaterTiles:
+    """Answers `tile in water` for whichever world the game is showing."""
+
+    def __init__(self, game):
+        self.game = game
+
+    def __contains__(self, tile):
+        return self.game.is_inside_grid(*tile) and is_water_ground(
+            self.game.world["tiles"][tile[1]][tile[0]]["ground"]
+        )
+
+
 class GridGame:
     def __init__(self):
         pygame.init()
@@ -346,20 +392,19 @@ class GridGame:
             CURSOR_INTERACT_IMAGE_PATH
         ).convert_alpha()
         pygame.mouse.set_visible(False)
+        # Holds just what the camera sees, at the widest zoom.
         self.world_surface = pygame.Surface(
-            (WORLD_PIXEL_WIDTH, WORLD_PIXEL_HEIGHT)
-        )
-        self.ground_layer = None
-        self.ground_layer_world = None
-        self.last_world_viewport = None
+            (
+                math.ceil(WINDOW_WIDTH / MIN_ZOOM),
+                math.ceil(WINDOW_HEIGHT / MIN_ZOOM),
+            )
+        ).convert()
         self.camera_x = 0
         self.camera_y = 0
         self.zoom = 1.0
 
         self.world = load_world()
-        self.water_tiles = []
-        self.water_tile_set = set()
-        self.water_tiles_world = None
+        self.water_tile_set = WaterTiles(self)
         self.water_animation_time = 0.0
         self._rock_collision_world = None
         self._rock_blocked_tiles = set()
@@ -368,8 +413,17 @@ class GridGame:
         self.rock = Rock()
         self.weed = Weed()
         self.practice_dummy = PracticeDummy()
-        self.npc = NPC(TOWN_SQUARE_SPAWN[0], TOWN_SQUARE_SPAWN[1])
-        self.npc.home_tile = NPC_HOME_TILE
+        npc_home = tuple(self.world.get("npc_home", NPC_HOME_TILE))
+        self.npc = NPC(*npc_home)
+        self.npc.home_tile = npc_home
+        self.scenery = Scenery()
+        self.ground_painter = GroundPainter(self.get_tile_image, self.scenery)
+        self.large_objects_world = None
+        self.large_objects = []
+        self.travel_points = {
+            tuple(route["from"]): route for route in self.world.get("travel", ())
+        }
+        self.current_place = None
         self.fence = Fence()
         self.statue = Statue()
         self.house = House()
@@ -393,7 +447,7 @@ class GridGame:
         )
         self.player_shadow_cache = {}
         self.hud = Hud(self.screen)
-        self.hud.add_message("Welcome to Tristram.")
+        self.hud.add_message("Welcome to the island.")
         self.dummy_was_down = False
         self.was_inside_tent = False
         self.center_camera_on_player()
@@ -652,41 +706,28 @@ class GridGame:
             self.tile_images[cache_key] = load_tile_image(asset_path)
         return self.tile_images[cache_key]
 
-    def build_ground_layer(self):
-        """Rasterize static terrain once; gameplay redraws only changed tiles."""
-        layer = pygame.Surface((WORLD_PIXEL_WIDTH, WORLD_PIXEL_HEIGHT))
-        layer.fill("#111012")
-        for depth in range(GRID_WIDTH + GRID_HEIGHT - 1):
-            for grid_y in range(GRID_HEIGHT):
-                grid_x = depth - grid_y
-                if not self.is_inside_grid(grid_x, grid_y):
-                    continue
-                center_x, center_y = self.tile_center(grid_x, grid_y)
-                tile = self.world["tiles"][grid_y][grid_x]
-                if (
-                    isinstance(tile["ground"], str)
-                    and tile["ground"] in WATER_TILE_ASSETS
-                ):
-                    continue
-                if tile["ground"] is None:
-                    points = [
-                        (center_x, center_y - HALF_TILE_HEIGHT),
-                        (center_x + HALF_TILE_WIDTH, center_y),
-                        (center_x, center_y + HALF_TILE_HEIGHT),
-                        (center_x - HALF_TILE_WIDTH, center_y),
-                    ]
-                    pygame.draw.polygon(layer, "#171618", points)
-                    continue
-                ground = self.get_tile_image(tile["ground"])
-                layer.blit(ground, ground.get_rect(center=(center_x, center_y)))
-                if tile["overlay"] is not None:
-                    overlay = self.get_tile_image(tile["overlay"])
-                    layer.blit(
-                        overlay,
-                        overlay.get_rect(center=(center_x, center_y)),
-                    )
-        self.ground_layer = layer
-        self.ground_layer_world = self.world
+    def get_large_objects(self):
+        """Buildings and scenery wider than one tile, listed once per world."""
+        if self.large_objects_world is not self.world:
+            self.large_objects = [
+                (grid_x, grid_y, tile["object"])
+                for grid_y, row in enumerate(self.world["tiles"])
+                for grid_x, tile in enumerate(row)
+                if tile["object"] is not None and is_large_object(tile["object"])
+            ]
+            self.large_objects_world = self.world
+        return self.large_objects
+
+    def large_object_rect(self, grid_x, grid_y, variant):
+        painter = self.house if variant in HOUSE_VARIANTS else self.scenery
+        return painter.get_rect(self.tile_center(grid_x, grid_y), variant=variant)
+
+    def tree_kind(self, grid_x, grid_y):
+        return tree_variant(
+            grid_x,
+            grid_y,
+            ground_family(self.world["tiles"][grid_y][grid_x]["ground"]),
+        )
 
     def camera_limits(self):
         view_width, view_height = self.camera_view_size()
@@ -696,7 +737,9 @@ class GridGame:
         )
 
     def camera_view_size(self):
-        zoom = max(0.8, min(1.6, float(getattr(self, "zoom", 1.0))))
+        zoom = max(
+            MIN_ZOOM, min(MAX_ZOOM, float(getattr(self, "zoom", 1.0)))
+        )
         return (
             max(1, round(WINDOW_WIDTH / zoom)),
             max(1, round(WINDOW_HEIGHT / zoom)),
@@ -755,18 +798,28 @@ class GridGame:
         )
 
     def pick_tile(self, screen_x, screen_y):
-        for depth in range(GRID_WIDTH + GRID_HEIGHT - 2, -1, -1):
-            for grid_y in range(GRID_HEIGHT - 1, -1, -1):
-                grid_x = depth - grid_y
-                if not self.is_inside_grid(grid_x, grid_y):
-                    continue
-                center_x, center_y = self.tile_center(grid_x, grid_y)
-                if (
-                    abs(screen_x - center_x) / HALF_TILE_WIDTH
-                    + abs(screen_y - center_y) / HALF_TILE_HEIGHT
-                    <= 1
-                ):
-                    return grid_x, grid_y
+        near_x, near_y = self.screen_to_grid(screen_x, screen_y)
+        near_x, near_y = round(near_x), round(near_y)
+        # On a shared border the tile closest to the viewer wins.
+        candidates = sorted(
+            (
+                (near_x + offset_x, near_y + offset_y)
+                for offset_x in (-1, 0, 1)
+                for offset_y in (-1, 0, 1)
+            ),
+            key=lambda tile: (tile[0] + tile[1], tile[1]),
+            reverse=True,
+        )
+        for grid_x, grid_y in candidates:
+            if not self.is_inside_grid(grid_x, grid_y):
+                continue
+            center_x, center_y = self.tile_center(grid_x, grid_y)
+            if (
+                abs(screen_x - center_x) / HALF_TILE_WIDTH
+                + abs(screen_y - center_y) / HALF_TILE_HEIGHT
+                <= 1
+            ):
+                return grid_x, grid_y
         return None
 
     def pick_practice_dummy(self, position):
@@ -1107,7 +1160,9 @@ class GridGame:
         tile = self.world["tiles"][grid_y][grid_x]
         if tile["ground"] is None:
             return False
-        if isinstance(tile["ground"], str) and tile["ground"] in WATER_TILE_ASSETS:
+        if is_water_ground(tile["ground"]) or is_solid_ground(tile["ground"]):
+            return False
+        if ground_family(tile["ground"]) in ("dock_x", "dock_y"):
             return False
         if tile["tree"] or tile["practice_dummy"]:
             return False
@@ -1186,7 +1241,7 @@ class GridGame:
         best_tile = None
         best_distance = float("inf")
         goal_cx, goal_cy = self.tile_center(*goal)
-        while frontier:
+        while frontier and len(visited) < MAX_NEAREST_TILES:
             current = frontier.popleft()
             if current != start:
                 cx, cy = self.tile_center(*current)
@@ -1246,6 +1301,8 @@ class GridGame:
                         for x, y in tent_collision_tiles(grid_x, grid_y, variant)
                         if self.is_inside_grid(x, y)
                     )
+                elif variant in SCENERY_VARIANTS:
+                    blocked.update(scenery_tiles(grid_x, grid_y, variant))
         self._footprint_blocked_tiles = blocked
         return blocked
 
@@ -1659,11 +1716,14 @@ class GridGame:
         if (grid_x, grid_y) in self.get_rock_blocked_tiles():
             return True
         tile = self.world["tiles"][grid_y][grid_x]
-        if isinstance(tile["ground"], str) and tile["ground"] in WATER_TILE_ASSETS:
+        if is_water_ground(tile["ground"]) or is_solid_ground(tile["ground"]):
             return True
         world_object = tile.get("object")
         # The player's tent can be walked into; its roof fades while inside.
-        blocks = world_object not in (None, PLAYER_TENT_OBJECT, WEED_OBJECT)
+        blocks = (
+            world_object not in (None, PLAYER_TENT_OBJECT, WEED_OBJECT)
+            and world_object not in CROP_VARIANTS
+        )
         if (grid_x, grid_y) in self.footprint_blocked_tiles():
             blocks = True
         return bool(tile["tree"] or tile["practice_dummy"] or blocks)
@@ -1744,8 +1804,32 @@ class GridGame:
             if result is not None:
                 anchor_x, anchor_y, variant = result
                 self.enter_house((anchor_x, anchor_y), variant)
+                return
+            route = getattr(self, "travel_points", {}).get(player_tile)
+            if route is not None and not self.move_path:
+                self.sail(route)
+                return
+            self.announce_place(player_tile)
         elif player_tile == self.interior.door_tile:
             self.exit_house()
+
+    def sail(self, route):
+        """Cross the water by boat, from one landing to another."""
+        self.reset_scene(tuple(route["to"]))
+        self.begin_scene_fade()
+        self.add_hud_message(f"You sail to {route['label']}.")
+
+    def announce_place(self, player_tile):
+        """Name a place when the player first walks into it."""
+        for place in self.world.get("places", ()):
+            distance = math.hypot(
+                player_tile[0] - place["at"][0], player_tile[1] - place["at"][1]
+            )
+            if distance <= place["radius"]:
+                if self.current_place != place["name"]:
+                    self.current_place = place["name"]
+                    self.add_hud_message(place["name"])
+                return
 
     def house_target_alpha(self, grid_x, grid_y):
         """Opacity this cottage/kubo needs to keep the player visible.
@@ -1758,14 +1842,19 @@ class GridGame:
         # Kubo never fades — it stays fully opaque at all times.
         if variant == "kubo":
             return 255.0
-        house_rect = self.house.get_rect(
-            self.tile_center(grid_x, grid_y), variant=variant
-        )
+        house_rect = self.large_object_rect(grid_x, grid_y, variant)
         player_rect = self.player.get_rect(
             self.tile_center(self.player.x, self.player.y)
         )
         # No overlap → fully opaque.
         if not house_rect.colliderect(player_rect):
+            return 255.0
+        image = (
+            self.house.images[variant]
+            if variant in HOUSE_VARIANTS
+            else self.scenery.frames(variant)[0]
+        )
+        if not sprite_covers(image, house_rect, player_rect):
             return 255.0
         # Player is behind the house when their bottom edge is higher on
         # screen (smaller screen_y) than the house's bottom edge.  Only then
@@ -1778,19 +1867,22 @@ class GridGame:
     def update_house_fades(self, delta_seconds):
         fade_step = HOUSE_FADE_SPEED * delta_seconds
         occupied = set()
-        for grid_y, row in enumerate(self.world["tiles"]):
-            for grid_x, tile in enumerate(row):
-                if tile.get("object") not in HOUSE_VARIANTS:
-                    continue
-                key = (grid_x, grid_y)
-                occupied.add(key)
-                target = self.house_target_alpha(grid_x, grid_y)
-                current = self.house_alpha.get(key, 255.0)
-                if current < target:
-                    current = min(target, current + fade_step)
-                else:
-                    current = max(target, current - fade_step)
-                self.house_alpha[key] = current
+        for grid_x, grid_y, _variant in self.get_large_objects():
+            # Nothing this far away can cover the player.
+            if (
+                abs(grid_x - self.player.x) > 24
+                or abs(grid_y - self.player.y) > 24
+            ):
+                continue
+            key = (grid_x, grid_y)
+            occupied.add(key)
+            target = self.house_target_alpha(grid_x, grid_y)
+            current = self.house_alpha.get(key, 255.0)
+            if current < target:
+                current = min(target, current + fade_step)
+            else:
+                current = max(target, current - fade_step)
+            self.house_alpha[key] = current
         for key in list(self.house_alpha):
             if key not in occupied:
                 del self.house_alpha[key]
@@ -2590,9 +2682,12 @@ class GridGame:
             camera_y = int(getattr(self, "camera_y", 0) or 0)
         except (TypeError, ValueError):
             camera_x, camera_y = 0, 0
-        # World-space surfaces (world_surface) need no camera offset; screen
-        # surfaces do. Heuristic: if surface is the screen, offset by camera.
-        is_screen = surface is getattr(self, "screen", None)
+        # Particles live in world space; both the screen and the view surface
+        # start at the camera.
+        is_screen = surface in (
+            getattr(self, "screen", None),
+            getattr(self, "world_surface", None),
+        )
         for particle in particles:
             x = particle.x
             y = particle.y
@@ -2822,7 +2917,7 @@ class GridGame:
             self.attack_target = None
 
     def find_open_spawn(self):
-        center = TOWN_SQUARE_SPAWN
+        center = self.world.get("spawn", TOWN_SQUARE_SPAWN)
         candidates = sorted(
             (
                 (grid_x, grid_y)
@@ -2857,7 +2952,7 @@ class GridGame:
         frontier = [(heuristic(start), 0.0, start)]
         best_cost = {start: 0.0}
         previous = {start: None}
-        while frontier:
+        while frontier and len(previous) < MAX_PATH_TILES:
             _, cost_so_far, current = heapq.heappop(frontier)
             if current == destination:
                 break
@@ -3350,12 +3445,6 @@ class GridGame:
 
     def draw_grid(self):
         surface = self.world_surface
-        if (
-            self.ground_layer is None
-            or self.ground_layer_world is not self.world
-        ):
-            self.build_ground_layer()
-
         view_width, view_height = self.camera_view_size()
         viewport = pygame.Rect(
             self.camera_x,
@@ -3363,16 +3452,18 @@ class GridGame:
             view_width,
             view_height,
         )
-        previous_viewport = self.last_world_viewport
-        if previous_viewport is not None and previous_viewport != viewport:
-            surface.blit(
-                self.ground_layer,
-                previous_viewport.topleft,
-                previous_viewport,
-            )
-        surface.blit(self.ground_layer, viewport.topleft, viewport)
-        self.last_world_viewport = viewport.copy()
-        surface.set_clip(viewport)
+
+        def to_view(grid_x, grid_y):
+            center_x, center_y = self.tile_center(grid_x, grid_y)
+            return center_x - viewport.left, center_y - viewport.top
+
+        surface.set_clip((0, 0, view_width, view_height))
+        self.ground_painter.draw(
+            surface,
+            self.world,
+            viewport,
+            int(self.water_animation_time / WATER_FRAME_DURATION),
+        )
 
         # Farming and sapling state belongs to the outdoor world. The same
         # tile coordinates exist inside the house, so never paint outdoor
@@ -3392,7 +3483,7 @@ class GridGame:
             if not self.is_inside_grid(grid_x, grid_y):
                 continue
             tile = self.world["tiles"][grid_y][grid_x]
-            center_x, center_y = self.tile_center(grid_x, grid_y)
+            center_x, center_y = to_view(grid_x, grid_y)
             tilled = (grid_x, grid_y) in self.tilled_tiles
 
             # Restore the original tile first so transparent crop art fully
@@ -3500,46 +3591,8 @@ class GridGame:
                     wet_seed,
                     wet_seed.get_rect(center=(center_x, center_y)),
                 )
-        if self.water_tiles_world is not self.world:
-            self.water_tiles = [
-                (grid_x, grid_y)
-                for grid_y, row in enumerate(self.world["tiles"])
-                for grid_x, tile in enumerate(row)
-                if isinstance(tile["ground"], str)
-                and tile["ground"] in WATER_TILE_ASSETS
-            ]
-            self.water_tile_set = set(self.water_tiles)
-            self.water_tiles_world = self.world
-        water_frame = int(self.water_animation_time / WATER_FRAME_DURATION)
-        for grid_x, grid_y in self.water_tiles:
-            frame_index = (water_frame + grid_x + grid_y * 2) % len(
-                WATER_ANIMATION_FRAMES
-            )
-            water = self.get_tile_image(WATER_ANIMATION_FRAMES[frame_index])
-            center = self.tile_center(grid_x, grid_y)
-            surface.blit(water, water.get_rect(center=center))
-
-        # Trace only the bank-facing sides, never the seams between water tiles.
-        for grid_x, grid_y in self.water_tiles:
-            center_x, center_y = self.tile_center(grid_x, grid_y)
-            top = (center_x, center_y - HALF_TILE_HEIGHT)
-            right = (center_x + HALF_TILE_WIDTH, center_y)
-            bottom = (center_x, center_y + HALF_TILE_HEIGHT)
-            left = (center_x - HALF_TILE_WIDTH, center_y)
-            edges = (
-                (top, right, (grid_x, grid_y - 1)),
-                (right, bottom, (grid_x + 1, grid_y)),
-                (bottom, left, (grid_x, grid_y + 1)),
-                (left, top, (grid_x - 1, grid_y)),
-            )
-            for start, end, neighbor in edges:
-                if neighbor in self.water_tile_set:
-                    continue
-                pygame.draw.line(surface, (35, 52, 34), start, end, width=2)
-                pygame.draw.aaline(surface, (66, 87, 51), start, end)
-
         if self.hover_tile is not None:
-            center_x, center_y = self.tile_center(*self.hover_tile)
+            center_x, center_y = to_view(*self.hover_tile)
             points = [
                 (center_x, center_y - HALF_TILE_HEIGHT),
                 (center_x + HALF_TILE_WIDTH, center_y),
@@ -3549,83 +3602,106 @@ class GridGame:
             pygame.draw.polygon(surface, "#c4a66e", points, width=2)
 
         if self.scene == "interior":
+            self.interior.draw_origin = viewport.topleft
             self.interior.draw_walls(surface)
 
         drawables = []
-        for grid_y, row in enumerate(self.world["tiles"]):
-            for grid_x, tile in enumerate(row):
-                if tile["tree"]:
-                    drawables.append(
-                        (
-                            grid_x + grid_y,
-                            grid_x,
-                            "tree",
-                            self.tile_center(grid_x, grid_y),
-                            (grid_x, grid_y),
-                        )
+        nearby = pygame.Rect(
+            viewport.left - OBJECT_REACH,
+            viewport.top - OBJECT_REACH // 2,
+            viewport.width + OBJECT_REACH * 2,
+            viewport.height + OBJECT_REACH // 2 + OBJECT_REACH_BELOW,
+        )
+        for grid_x, grid_y in tiles_in_rect(nearby):
+            tile = self.world["tiles"][grid_y][grid_x]
+            if tile["tree"]:
+                drawables.append(
+                    (
+                        grid_x + grid_y,
+                        grid_x,
+                        "tree",
+                        to_view(grid_x, grid_y),
+                        (grid_x, grid_y),
                     )
-                elif (grid_x, grid_y) in self.tree_fall_remaining:
-                    drawables.append(
-                        (
-                            grid_x + grid_y,
-                            grid_x,
-                            "tree_falling",
-                            self.tile_center(grid_x, grid_y),
-                            (grid_x, grid_y),
-                        )
+                )
+            elif (grid_x, grid_y) in self.tree_fall_remaining:
+                drawables.append(
+                    (
+                        grid_x + grid_y,
+                        grid_x,
+                        "tree_falling",
+                        to_view(grid_x, grid_y),
+                        (grid_x, grid_y),
                     )
-                if tile["practice_dummy"]:
+                )
+            if tile["practice_dummy"]:
+                drawables.append(
+                    (
+                        grid_x + grid_y,
+                        grid_x,
+                        "practice_dummy",
+                        to_view(grid_x, grid_y),
+                        (),
+                    )
+                )
+            world_object = tile.get("object")
+            if world_object == PLAYER_TENT_OBJECT:
+                if self.player_tent_alpha < 254.5:
                     drawables.append(
                         (
-                            grid_x + grid_y,
+                            grid_x + grid_y - 0.01,
                             grid_x,
-                            "practice_dummy",
-                            self.tile_center(grid_x, grid_y),
+                            "player_tent_interior",
+                            to_view(grid_x, grid_y),
                             (),
                         )
                     )
-                world_object = tile.get("object")
-                if world_object == PLAYER_TENT_OBJECT:
-                    if self.player_tent_alpha < 254.5:
-                        drawables.append(
-                            (
-                                grid_x + grid_y - 0.01,
-                                grid_x,
-                                "player_tent_interior",
-                                self.tile_center(grid_x, grid_y),
-                                (),
-                            )
-                        )
-                    else:
-                        drawables.append(
-                            (
-                                grid_x + grid_y,
-                                grid_x,
-                                "player_tent",
-                                self.tile_center(grid_x, grid_y),
-                                (),
-                            )
-                        )
-                elif world_object is not None:
-                    # A multi-tile cottage is sorted at its front tile so props
-                    # standing behind it are covered by its roof.
-                    sort_x, sort_y = grid_x, grid_y
-                    anchor = ()
-                    if world_object in HOUSE_VARIANTS:
-                        sort_x += HOUSE_FOOTPRINT[0] - 1
-                        sort_y += HOUSE_FOOTPRINT[1] - 1
-                        anchor = (grid_x, grid_y)
-                    elif world_object in FENCE_VARIANTS:
-                        anchor = (grid_x, grid_y)
+                else:
                     drawables.append(
                         (
-                            sort_x + sort_y,
-                            sort_x,
-                            world_object,
-                            self.tile_center(grid_x, grid_y),
-                            anchor,
+                            grid_x + grid_y,
+                            grid_x,
+                            "player_tent",
+                            to_view(grid_x, grid_y),
+                            (),
                         )
                     )
+            elif (
+                world_object is not None
+                and world_object not in CROP_VARIANTS
+                and not is_large_object(world_object)
+            ):
+                sort_x, sort_y = grid_x, grid_y
+                anchor = ()
+                if world_object in FENCE_VARIANTS:
+                    anchor = (grid_x, grid_y)
+                drawables.append(
+                    (
+                        sort_x + sort_y,
+                        sort_x,
+                        world_object,
+                        to_view(grid_x, grid_y),
+                        anchor,
+                    )
+                )
+        for grid_x, grid_y, variant in self.get_large_objects():
+            if not self.large_object_rect(grid_x, grid_y, variant).colliderect(
+                viewport
+            ):
+                continue
+            width, height = large_object_footprint(variant)
+            # Sorted at its middle, a square object is drawn after everything
+            # behind it and before everything in front of it.
+            depth = grid_x + grid_y + (width + height) / 2 - 1
+            drawables.append(
+                (
+                    depth,
+                    grid_x + (width - 1) / 2,
+                    variant,
+                    to_view(grid_x, grid_y),
+                    (grid_x, grid_y),
+                )
+            )
         npc = getattr(self, "npc", None)
         if (
             npc is not None
@@ -3637,11 +3713,11 @@ class GridGame:
                     npc.x + npc.y,
                     npc.x,
                     "npc",
-                    self.tile_center(npc.x, npc.y),
+                    to_view(npc.x, npc.y),
                     (),
                 )
             )
-        player_ground_position = self.tile_center(
+        player_ground_position = to_view(
             self.player.x,
             self.player.y,
         )
@@ -3660,7 +3736,7 @@ class GridGame:
                 self.is_night
                 and drawable_type == "practice_dummy"
             ):
-                px, py = self.tile_center(self.player.x, self.player.y)
+                px, py = to_view(self.player.x, self.player.y)
                 if (
                     math.hypot(
                         ground_position[0] - px,
@@ -3675,7 +3751,11 @@ class GridGame:
                     and len(anchor) == 2
                 ) else None
                 self._sync_tree_shake_for_draw(tile)
-                self.tree.draw(surface, ground_position)
+                self.tree.draw(
+                    surface,
+                    ground_position,
+                    variant=self.tree_kind(*anchor),
+                )
             elif drawable_type == "tree_falling":
                 remaining = self.tree_fall_remaining.get(anchor, 0.0)
                 progress = 1.0 - remaining / TREE_FALL_DURATION
@@ -3685,6 +3765,7 @@ class GridGame:
                     ground_position,
                     progress,
                     direction,
+                    variant=self.tree_kind(*anchor),
                 )
             elif drawable_type in ROCK_OBJECTS:
                 self.rock.draw(surface, ground_position, drawable_type)
@@ -3720,6 +3801,14 @@ class GridGame:
                         ground_position,
                         variant=drawable_type,
                     )
+            elif drawable_type in SCENERY_VARIANTS:
+                self.scenery.draw(
+                    surface,
+                    ground_position,
+                    drawable_type,
+                    alpha=self.house_alpha.get(anchor, 255.0),
+                    time=self.water_animation_time,
+                )
             elif drawable_type in TENT_VARIANTS:
                 self.tent.draw(
                     surface,
@@ -3781,7 +3870,7 @@ class GridGame:
             for tent_x, tent_y in self.player_tent_tiles:
                 self.player_tent.draw(
                     surface,
-                    self.tile_center(tent_x, tent_y),
+                    to_view(tent_x, tent_y),
                     alpha=self.player_tent_alpha,
                 )
         # A cottage the player is walking behind is redrawn over them at
@@ -3795,7 +3884,7 @@ class GridGame:
             )
         self.draw_particles(surface)
         surface.set_clip(None)
-        visible_world = surface.subsurface(viewport)
+        visible_world = surface.subsurface((0, 0, view_width, view_height))
         if abs(self.zoom - 1.0) < 0.001:
             self.screen.blit(visible_world, (0, 0))
         else:

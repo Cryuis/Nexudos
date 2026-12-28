@@ -39,6 +39,8 @@ NPC_DIRECTIONS = ("east", "northeast", "north", "northwest",
 # back, back-left, left, front-left.  Convert direction index to sprite row.
 NPC_ROW_FOR_DIRECTION = (2, 3, 4, 5, 6, 7, 0, 1)
 NPC_HOME_TILE = (48, 27)
+# How many tiles the NPC wanders from home.
+NPC_ROAM = 10
 NPC_WALK_SPEED = 50.0
 # Distance-based walk cycle, mirroring the player's animation: the walk frame
 # advances by how far the NPC has actually moved on screen (not by a timer), so
@@ -355,8 +357,8 @@ class NPC:
 
     def _random_destination(self, game):
         for _ in range(100):
-            x = random.randint(40, 60)
-            y = random.randint(20, 42)
+            x = self.home_tile[0] + random.randint(-NPC_ROAM, NPC_ROAM)
+            y = self.home_tile[1] + random.randint(-NPC_ROAM, NPC_ROAM)
             if (
                 game.is_inside_grid(x, y)
                 and not game.is_blocked(x, y)
