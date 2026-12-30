@@ -11,4 +11,5 @@ __pycache__/
 /manifest.json
 /version.json
 /game_version.json
+/launcher_settings.json
 /error.log

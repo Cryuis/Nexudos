@@ -2,6 +2,167 @@
 
 All notable changes to this project will be documented here.
 
+## [0.1.83] - December 31, 2026
+
+### Changed
+
+- **The game is now called Nexodus**, in the launcher, the game window, its
+  files, and the README. The program that starts the game is `Nexodus.exe`, and
+  building it removes the program with the old name (`tools/build_release.py`).
+- Maps are saved as Nexodus worlds. Maps saved before still open
+  (`world_editor/world_data.py`).
+- The combat font is now `font/nexodus.ttf`.
+
+## [0.1.82] - December 31, 2026
+
+### Added
+
+- **A new launcher** with carved wood, woven borders, and the harbor at dusk
+  (`launcher_window.py`). It shows these update notes, marks what is new since
+  your version, and has a big button to update and play.
+- **Version to play:** the latest game from GitHub, or the one in this folder with
+  changes that are not online yet.
+- A progress bar while an update downloads, a page with the launcher's log, a page
+  with help, and links to the project and the game folder.
+- Click a version on the right to jump to its notes, or scroll with the mouse
+  wheel, the arrow keys, or the bar.
+- The programs have an icon of their own: the sun from the date panel
+  (`tools/gothic/launcher_art.py`).
+
+### Changed
+
+- The launcher asks before it downloads an update. You can also play without
+  updating, or offline.
+- Beside a game of your own, the launcher starts that one until you choose the
+  other. It remembers your choice.
+
+## [0.1.81] - December 31, 2026
+
+### Changed
+
+- **A new hero:** a fit, broad-shouldered man with white hair, dressed in a black
+  medieval tunic with a belt and boots (`tools/gothic/hero.py`). He has his own
+  two-handed swing for tools and his own poses for watering and filling the can.
+- He is as tall as the villagers, stands ready with his feet apart, and strikes
+  with his fist.
+- Tools follow his hands in every picture and pass behind him when his body
+  hides them (`animation/char/tools.py`).
+
+## [0.1.80] - December 31, 2026
+
+### Added
+
+- **Things to set down:** 19 items such as fences, gates, stone walls, torches,
+  tables, and crafting tables (`obj/items/placeables.py`). Ready one on the belt
+  to preview it: green where it fits, red where it does not. `R` turns it and a
+  right-click picks it back up. Fences and walls have corner pieces.
+- **Outdoor, indoor, and anywhere:** each item knows where it belongs. Outdoor
+  things stand on the farm, indoor things in the player's house. Nothing can be
+  set down in town, in shops, on tilled soil, before a door, or where it would
+  shut you in.
+- **Crafting tables of your own:** a workbench, saw bench, forge, anvil, cooking
+  pot, or potion table that you set down works like the ones in the shops.
+- The workbench sorts its recipes into Materials, Outdoor, Indoor, and Anywhere.
+- Torches, iron lamps, and fires light up the night outdoors.
+
+### Changed
+
+- The practice dummies are gone from the town.
+- The two huts outside town that are not shops stay shut; they used to open
+  into the player's own room.
+
+## [0.1.79] - December 31, 2026
+
+### Added
+
+- **35 Philippine fruits** with their own seeds, plants, pictures, prices, and
+  ripening times (`obj/items/catalog.py`, `tools/gothic/fruits.py`). Trees and
+  vines keep standing and bear again after picking.
+- **Five shops in town** with keepers, signs, and rooms of their own
+  (`obj/house/rooms.py`), and a window to buy and sell (`obj/hud/trade_panel.py`).
+  The game starts with 120 gold, shown under the date.
+- **Crafting tables:** a workbench at home, and a cooking pot, forge, anvil,
+  potion table, and saw bench in the shops. Steel tools from the anvil work
+  twice as hard, and a large watering can holds 12 uses.
+- Compost to hurry a plant along, and food that restores health and mana.
+
+### Changed
+
+- The farm is open grass. Its fence, scarecrow, sign, torch, and ready-made field
+  are gone, and the hoe works anywhere on it.
+- Hoes, axes, pickaxes, and watering cans cannot be used inside the town wall.
+- Villagers no longer stop in doorways.
+
+## [0.1.78] - December 31, 2026
+
+### Added
+
+- **Your own farm**
+  - The player's house moved out of town to a fenced farm, a short walk from the
+    south-west gate. The game starts inside it, beside the bed. It has a field of 60 plots, a
+    pond to fill the watering can, a scarecrow, a sign, and its own name on the map (`world.json`,
+    `tools/big_map/add_farm.py`).
+  - Rail fences, scarecrow, farm sign, and farm soil for the world editor.
+
+### Changed
+
+- The hoe works only in farm soil. With it in hand, plots that can be tilled are
+  outlined, and the tile under the cursor turns green or red (`main.py`).
+
+## [0.1.77] - December 30, 2026
+
+### Added
+
+- **Tools in the hero's hands**
+  - The axe, pickaxe, and hoe are seen in the swing, in all eight directions.
+    Trees shake, chips and sparks fly, and hits count at the moment the tool
+    lands instead of when the swing starts (`animation/char/tools.py`).
+  - Watering a plot and filling the can are acted out, with water pouring from
+    the can and rings on the water (`animation/char/player.py`, `main.py`).
+- **The people of the island**
+  - Eleven villagers with their own clothes and gear: an elder, two guards, a
+    merchant, a porter, a fisher, two farmers, a woodcutter, and a hermit join
+    the townsman (`obj/npc/villagers.py`, `tools/gothic/villagers.py`).
+  - Click a villager to walk over and talk. Point at one to see their name. They
+    greet you once a day by the hour.
+  - Guards walk between posts and keep watch at night. The others go home.
+
+### Fixed
+
+- Fences facing away from the light were almost black.
+
+## [0.1.76] - December 30, 2026
+
+### Changed
+
+- **Old-school pixels**
+  - The world is drawn in larger square pixels, like an old 640 x 480 game. The
+    HUD stays sharp so its text is easy to read. Change `WORLD_PIXEL_SIZE` in
+    `main.py` to make it coarser, or set it to 1 to turn it off.
+  - Larger cobblestones in the town square.
+
+### Fixed
+
+- **Bushes changing shape while walking**
+  - Weeds picked their shape from their place on the screen, so they reshuffled
+    with every step. They now pick it from their tile (`obj/weed/weed.py`).
+
+## [0.1.75] - December 30, 2026
+
+### Changed
+
+- **One dark, gritty look for the whole world**
+  - Repainted the ground, trees, palms, bamboo, crops, and tilled soil, and
+    re-rendered the mountains, towers, walls, boats, stalls, and ruins with
+    weathered materials. They share one muted 256-color palette
+    (`assets/tiles/`, `assets/world/`, `tools/gothic/`).
+  - Toned the hero, townsfolk, hut interiors, item icons, and HUD to match.
+  - Ground tiles join without seams. Stains spread across the land, and
+    pebbles, dead leaves, dry grass, and old bones lie about
+    (`obj/terrain/terrain.py`).
+  - Torches burn with a moving flame.
+  - Positions, sizes, and collisions are unchanged.
+
 ## [0.1.74] - December 28, 2026
 
 ### Added
@@ -78,7 +239,7 @@ All notable changes to this project will be documented here.
 ### Changed
 
 - **Programs run the real `main.py`**
-  - `Launcher.exe` and the new `DiabloGame.exe` hold only Python and pygame, so
+  - `Launcher.exe` and the new `Nexodus.exe` hold only Python and pygame, so
     game changes no longer need an export (`launcher.py`,
     `tools/build_release.py`, `build_exe.bat`).
 
@@ -305,7 +466,7 @@ All notable changes to this project will be documented here.
 ### Changed
 
 - **Use the added Diablo font**
-  - Applied `font/diablo.ttf` to HUD text, panels, crafting, and the sleep
+  - Applied `font/nexodus.ttf` to HUD text, panels, crafting, and the sleep
     prompt and morning report (`obj/hud/hud.py`, `main.py`).
 
 ## [0.1.49] - December 14, 2026
@@ -955,6 +1116,4 @@ All notable changes to this project will be documented here.
 
 ## Upcoming Features
 
-- Zoomed camera controls.
 - Additional enemy types and combat behaviors.
-- Expandable and dynamically sized worlds.

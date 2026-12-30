@@ -1,10 +1,11 @@
-"""Launcher for the Diablo project.
+"""Launcher for Nexodus.
 
-This one file becomes two Windows programs (see tools/build_release.py):
+This file becomes two Windows programs (see tools/build_release.py):
 
-* ``Launcher.exe``   - downloads the newest code pushed to GitHub into the
-  ``game`` folder beside it, then runs ``game/main.py``.
-* ``DiabloGame.exe`` - runs ``main.py`` directly, without updating. It uses the
+* ``Launcher.exe``   - shows the update notes, downloads the newest code pushed to
+  GitHub into the ``game`` folder beside it, then runs ``game/main.py``. The
+  window itself is in launcher_window.py.
+* ``Nexodus.exe`` - runs ``main.py`` directly, without updating. It uses the
   ``main.py`` beside the .exe if there is one, otherwise ``game/main.py``.
 
 The .exe files only contain Python and pygame. The game code is never baked in:
@@ -36,7 +37,7 @@ import zipfile
 
 REPO = "Cryuis/diablo_project"
 BRANCH = "main"
-USER_AGENT = "diablo-project-launcher/2.0"
+USER_AGENT = "nexodus-launcher/3.0"
 HTTP_TIMEOUT = 30
 CHUNK_SIZE = 1024 * 256
 # Above this size one zip is quicker than fetching the changed files singly.
@@ -227,6 +228,24 @@ def apply_staged(commit, files, old_files):
     save_version(commit, files)
 
 
+def check_for_update():
+    """Look at GitHub without downloading the game.
+
+    Returns whether the installed game is current, and the newest update notes.
+    """
+    commit = fetch_latest_commit()
+    version = load_version()
+    try:
+        notes = fetch_file(commit, "CHANGELOG.md").decode("utf-8", "replace")
+    except OSError:
+        notes = ""  # The notes are nice to have; the update still works.
+    return {
+        "commit": commit,
+        "current": version.get("commit") == commit and is_complete(version),
+        "notes": notes,
+    }
+
+
 def update_game(progress=lambda message, fraction: None):
     """Install the newest push. Return True if anything was downloaded."""
     progress("Checking GitHub for updates...", None)
@@ -294,7 +313,7 @@ def show_error(message):
 
         root = tk.Tk()
         root.withdraw()
-        messagebox.showerror("Diablo Project", message)
+        messagebox.showerror("Nexodus", message)
         root.destroy()
     except Exception:  # noqa: BLE001 - no display available
         pass
@@ -327,99 +346,10 @@ def play(prefer_local=False):
 
 
 def run_window(auto_play=False):
-    """Show the launcher. Return True if the player chose to play."""
-    import tkinter as tk
-    from tkinter import ttk
+    """Show the launcher. Return "latest" or "local", or None if it was closed."""
+    import launcher_window
 
-    root = tk.Tk()
-    root.title("Diablo Project Launcher")
-    root.geometry("440x190")
-    root.resizable(False, False)
-
-    status = tk.StringVar(value="Checking GitHub for updates...")
-    version_text = tk.StringVar()
-    ttk.Label(root, text="Diablo Project", font=("Segoe UI", 16, "bold")).pack(pady=(16, 4))
-    ttk.Label(root, textvariable=status, wraplength=400, justify="center").pack()
-    bar = ttk.Progressbar(root, length=380, maximum=1.0)
-    bar.pack(pady=10)
-    buttons = ttk.Frame(root)
-    buttons.pack()
-    play_button = ttk.Button(buttons, text="Play")
-    check_button = ttk.Button(buttons, text="Check for Updates")
-    play_button.pack(side="left", padx=6)
-    check_button.pack(side="left", padx=6)
-    ttk.Label(root, textvariable=version_text, foreground="gray").pack(side="bottom", pady=6)
-
-    # The download thread must not touch the window, so it leaves messages here.
-    events = queue.Queue()
-    state = {"play": False, "busy": False}
-
-    def worker():
-        try:
-            update_game(lambda message, fraction: events.put(("progress", message, fraction)))
-            events.put(("done", None, None))
-        except Exception as exc:  # noqa: BLE001 - shown to the player
-            events.put(("done", str(exc) or type(exc).__name__, None))
-
-    def start_check():
-        state["busy"] = True
-        play_button.state(["disabled"])
-        check_button.state(["disabled"])
-        threading.Thread(target=worker, daemon=True).start()
-
-    def start_playing():
-        state["play"] = True
-        root.destroy()
-
-    def finish(error):
-        state["busy"] = False
-        bar.stop()
-        bar.configure(mode="determinate", value=0 if error else 1)
-        check_button.state(["!disabled"])
-        commit = load_version().get("commit")
-        version_text.set(f"Version {commit[:7]}" if commit else "")
-        if is_installed():
-            play_button.state(["!disabled"])
-            play_button.focus_set()
-        if error:
-            suffix = " You can still play the installed version." if is_installed() else ""
-            status.set(f"Could not update: {error}.{suffix}")
-        else:
-            status.set("Up to date. Ready to play.")
-            if auto_play:
-                start_playing()
-
-    def poll():
-        latest = None
-        while True:
-            try:
-                event = events.get_nowait()
-            except queue.Empty:
-                break
-            if event[0] == "done":
-                finish(event[1])
-                latest = None
-                break
-            latest = event
-        if latest:
-            _, message, fraction = latest
-            status.set(message)
-            if fraction is None:
-                if str(bar.cget("mode")) != "indeterminate":
-                    bar.configure(mode="indeterminate")
-                    bar.start(12)
-            else:
-                bar.stop()
-                bar.configure(mode="determinate", value=fraction)
-        if not state["play"]:
-            root.after(60, poll)
-
-    play_button.configure(command=start_playing)
-    check_button.configure(command=start_check)
-    start_check()
-    poll()
-    root.mainloop()
-    return state["play"]
+    return launcher_window.run(auto_play)
 
 
 def main():
@@ -429,14 +359,14 @@ def main():
     if sys.stderr is None:
         sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
-    parser = argparse.ArgumentParser(description="Diablo Project launcher")
+    parser = argparse.ArgumentParser(description="Nexodus launcher")
     parser.add_argument("--play", action="store_true", help="Start the game after updating")
     parser.add_argument("--check", action="store_true", help="Check for updates and exit")
     parser.add_argument("--no-gui", action="store_true", help="Update without a window")
     parser.add_argument("--run", action="store_true", help="Run the game without updating")
     args = parser.parse_args()
 
-    if args.run or (FROZEN and Path(sys.executable).stem.lower().startswith("diablogame")):
+    if args.run or (FROZEN and Path(sys.executable).stem.lower().startswith("nexodus")):
         return play(prefer_local=True)
 
     if args.check:
@@ -458,8 +388,11 @@ def main():
                 return 1
         return play() if args.play else 0
 
-    return play() if run_window(auto_play=args.play) else 0
+    choice = run_window(auto_play=args.play)
+    return play(prefer_local=choice == "local") if choice else 0
 
 
 if __name__ == "__main__":
+    # The window imports this file by name; let it find the one that is running.
+    sys.modules["launcher"] = sys.modules["__main__"]
     sys.exit(main())

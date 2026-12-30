@@ -11,6 +11,12 @@ WEED_PREVIEW_SIZE = (28, 21)
 WEED_VARIANT_COUNT = 8
 
 
+def weed_variant(grid_x, grid_y):
+    """Which tuft grows on a tile. It must depend on the tile alone: a tuft
+    chosen by its place on the screen would change whenever the camera moves."""
+    return (grid_x * 31 + grid_y * 17 + grid_x * grid_y) % WEED_VARIANT_COUNT
+
+
 class Weed:
     """Procedurally drawn tufts that decorate tiles without blocking them."""
 
@@ -32,10 +38,10 @@ class Weed:
         base_x = image.get_width() // 2
         base_y = image.get_height() - 2
         colors = (
-            (49, 71, 34),
-            (68, 91, 39),
-            (86, 107, 46),
-            (116, 128, 55),
+            (38, 42, 22),
+            (52, 56, 28),
+            (70, 70, 36),
+            (92, 84, 48),
         )
         count = rng.randint(6, 9)
         for _ in range(count):
@@ -46,7 +52,7 @@ class Weed:
             mid_y = (base_y + end_y) // 2
             points = ((start_x, base_y), (mid_x, mid_y), (end_x, end_y))
             color = rng.choice(colors)
-            pygame.draw.lines(image, (28, 42, 23, 220), False, points, 4)
+            pygame.draw.lines(image, (16, 18, 10, 220), False, points, 4)
             pygame.draw.lines(image, (*color, 255), False, points, 2)
 
             leaf_side = rng.choice((-1, 1))
@@ -63,13 +69,9 @@ class Weed:
         if seed % 3 == 0:
             flower_x = base_x + rng.randint(-8, 8) * scale
             flower_y = rng.randint(5, 13) * scale
-            pygame.draw.circle(image, (202, 177, 91, 255), (flower_x, flower_y), 2 * scale)
+            pygame.draw.circle(image, (122, 100, 58, 255), (flower_x, flower_y), 2 * scale)
         return pygame.transform.smoothscale(image, WEED_RENDER_SIZE)
 
-    def draw(self, surface, ground_position):
-        variation = (
-            round(ground_position[0]) * 31
-            + round(ground_position[1]) * 17
-        ) % len(self.images)
-        image = self.images[variation]
+    def draw(self, surface, ground_position, variant=0):
+        image = self.images[variant % len(self.images)]
         surface.blit(image, image.get_rect(midbottom=ground_position))

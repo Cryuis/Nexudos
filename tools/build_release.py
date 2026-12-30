@@ -1,4 +1,4 @@
-"""Build Launcher.exe and DiabloGame.exe.
+"""Build Launcher.exe and Nexodus.exe.
 
 Usage (on Windows):
     python tools/build_release.py              # build into the project folder
@@ -7,7 +7,7 @@ Usage (on Windows):
 
 You do NOT need this after changing the game. The .exe files contain Python and
 pygame only and run the real main.py. Build again only after changing
-launcher.py or adding a package to requirements.txt.
+launcher.py, launcher_window.py or adding a package to requirements.txt.
 """
 
 import argparse
@@ -26,7 +26,9 @@ DIST = ROOT / "dist"
 RELEASE_DIR = DIST / "release"
 REPO = "Cryuis/diablo_project"
 RELEASE_TAG = "latest"
-EXE_NAMES = ("Launcher.exe", "DiabloGame.exe")
+# What the game's program was called before the game had its name.
+OLD_EXE_NAME = "DiabloGame.exe"
+EXE_NAMES = ("Launcher.exe", "Nexodus.exe")
 
 # The game code is not inside the .exe, so PyInstaller cannot see what it
 # imports. Include the whole standard library, except parts no game would use.
@@ -49,8 +51,18 @@ def standard_library():
     return names
 
 
+def launcher_files():
+    sys.path.insert(0, str(ROOT))
+    import launcher_window
+
+    return launcher_window.FILES
+
+
 def build():
-    options = []
+    options = ["--icon", str(ROOT / "assets/launcher/icon.ico")]
+    # The launcher's window has to look right before the game is downloaded.
+    for name in launcher_files():
+        options += ["--add-data", f"{ROOT / name}{os.pathsep}{Path(name).parent.as_posix()}"]
     for name in standard_library():
         if hasattr(sys.modules[name], "__path__"):
             options += ["--collect-submodules", name]
@@ -72,10 +84,20 @@ def build():
     ]
     subprocess.run(command, cwd=ROOT, check=True)
     # Same program; it decides what to do from its own file name.
-    shutil.copy2(RELEASE_DIR / "Launcher.exe", RELEASE_DIR / "DiabloGame.exe")
+    shutil.copy2(RELEASE_DIR / "Launcher.exe", RELEASE_DIR / "Nexodus.exe")
     for name in EXE_NAMES:
         shutil.copy2(RELEASE_DIR / name, ROOT / name)
         print(f"Built {ROOT / name} ({(ROOT / name).stat().st_size:,} bytes)")
+    remove_old_program()
+
+
+def remove_old_program():
+    """Nexodus.exe takes the place of the program with the old name."""
+    for folder in (RELEASE_DIR, ROOT):
+        try:
+            (folder / OLD_EXE_NAME).unlink(missing_ok=True)
+        except OSError as exc:
+            print(f"Could not remove {folder / OLD_EXE_NAME}: {exc}")
 
 
 def api_request(method, url, token, data=None, content_type="application/json"):
@@ -87,7 +109,7 @@ def api_request(method, url, token, data=None, content_type="application/json"):
             "Accept": "application/vnd.github+json",
             "Authorization": f"Bearer {token}",
             "Content-Type": content_type,
-            "User-Agent": "diablo-project-build/2.0",
+            "User-Agent": "nexodus-build/2.0",
             "X-GitHub-Api-Version": "2022-11-28",
         },
     )
@@ -106,7 +128,7 @@ def publish(token):
         details = {
             "tag_name": RELEASE_TAG,
             "target_commitish": "main",
-            "name": "Diablo Project Launcher",
+            "name": "Nexodus Launcher",
             "body": "Download Launcher.exe and open it. It keeps the game up to date.",
         }
         release = api_request("POST", api, token, json.dumps(details).encode())
@@ -126,7 +148,7 @@ def publish(token):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Build Launcher.exe and DiabloGame.exe")
+    parser = argparse.ArgumentParser(description="Build Launcher.exe and Nexodus.exe")
     parser.add_argument("--publish", action="store_true", help="Upload to the GitHub release")
     args = parser.parse_args()
     token = os.environ.get("GITHUB_TOKEN")

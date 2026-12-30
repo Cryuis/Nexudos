@@ -32,8 +32,8 @@ from world_editor.world_data import (
 
 CHUNK_SIZE = 512
 MAX_CHUNKS = 110
-VOID_COLOR = "#111012"
-EMPTY_TILE_COLOR = "#171618"
+VOID_COLOR = "#080707"
+EMPTY_TILE_COLOR = "#0d0c0b"
 # Higher ground spills over the edges of lower ground.
 FADE_ORDER = {
     "sea_deep": 0,
@@ -49,6 +49,16 @@ FADE_ORDER = {
     "jungle_floor": 9,
 }
 SURF_GROUND = frozenset(("sea", "sea_shallow", "reef"))
+# Small things lying about, by kind of ground: (picture, tiles out of 1000).
+LITTER = {
+    "grass": (("tuft", 45), ("leaves", 30), ("pebbles", 16), ("bones", 3)),
+    "jungle_floor": (("leaves", 90), ("tuft", 45), ("pebbles", 12), ("bones", 5)),
+    "road": (("pebbles", 45), ("leaves", 22), ("tuft", 14), ("bones", 3)),
+    "sand": (("pebbles", 14), ("tuft", 10), ("bones", 4)),
+    "rock": (("pebbles", 60), ("tuft", 25), ("bones", 8)),
+    "plaza": (("leaves", 14), ("pebbles", 10), ("tuft", 10)),
+}
+LITTER_PICTURES = 2
 # Tile sides in the order of the edge pictures, with the tile beyond each.
 SIDES = ((0, -1), (1, 0), (0, 1), (-1, 0))
 
@@ -57,31 +67,32 @@ SIDES = ((0, -1), (1, 0), (0, 1), (-1, 0))
 OVERVIEW_VOID = (22, 18, 16)
 OVERVIEW_OLD_GROUND = (78, 68, 54)
 OVERVIEW_GROUND = {
-    "sea_deep": (18, 48, 72),
-    "sea": (28, 76, 98),
-    "sea_shallow": (62, 128, 128),
-    "reef": (70, 104, 104),
-    "river": (44, 98, 112),
-    "old_water": (44, 82, 108),
-    "sand": (176, 154, 108),
-    "road": (138, 108, 72),
-    "plaza": (124, 110, 84),
-    "rock": (104, 100, 92),
-    "grass": (72, 88, 44),
-    "jungle_floor": (48, 66, 32),
-    "field_soil": (98, 70, 44),
-    "paddy": (84, 112, 62),
-    "dock_x": (120, 84, 52),
-    "dock_y": (120, 84, 52),
+    "sea_deep": (16, 28, 34),
+    "sea": (26, 44, 50),
+    "sea_shallow": (52, 74, 70),
+    "reef": (48, 62, 58),
+    "river": (38, 62, 64),
+    "old_water": (38, 56, 62),
+    "sand": (134, 114, 82),
+    "road": (98, 76, 50),
+    "plaza": (104, 94, 80),
+    "rock": (82, 78, 70),
+    "grass": (58, 60, 32),
+    "jungle_floor": (42, 44, 26),
+    "field_soil": (74, 54, 36),
+    "fallow": (58, 40, 26),
+    "paddy": (60, 70, 44),
+    "dock_x": (92, 68, 46),
+    "dock_y": (92, 68, 46),
 }
-OVERVIEW_TREE = (38, 58, 30)
-OVERVIEW_HOUSE = (168, 124, 70)
+OVERVIEW_TREE = (30, 36, 20)
+OVERVIEW_HOUSE = (150, 108, 62)
 OVERVIEW_WALL = (84, 54, 34)
-OVERVIEW_ROCK = (132, 128, 118)
+OVERVIEW_ROCK = (112, 108, 98)
 OVERVIEW_CROPS = {
-    "rice_green": (92, 128, 56),
-    "rice_gold": (180, 146, 66),
-    "taro": (104, 84, 70),
+    "rice_green": (70, 78, 38),
+    "rice_gold": (132, 106, 58),
+    "taro": (82, 58, 48),
 }
 ROCK_SCENERY = frozenset(
     (
@@ -156,6 +167,18 @@ def tiles_in_rect(rect, inside_only=True):
                 yield grid_x, grid_y
 
 
+def litter_at(grid_x, grid_y, family):
+    """Which bit of litter lies on a tile, as a picture name, or None."""
+    pick = (grid_x * 73856093 ^ grid_y * 19349663 ^ (grid_x * grid_y + 7) * 83492791)
+    pick = (pick ^ (pick >> 13)) & 0xFFFFFF
+    chance = pick % 1000
+    for name, share in LITTER.get(family, ()):
+        if chance < share:
+            return f"litter_{name}_{(pick // 1000) % LITTER_PICTURES}"
+        chance -= share
+    return None
+
+
 class GroundPainter:
     def __init__(self, get_tile_image, scenery=None):
         self.get_tile_image = get_tile_image
@@ -169,6 +192,14 @@ class GroundPainter:
             for side in range(4)
         ]
         self._spill_cache = {}
+        # Stains and worn patches on the scale of the land. The picture repeats
+        # without a seam and is exactly as large as a chunk.
+        self._mottling = load_world_art("mottling.png").convert()
+        self._litter = {
+            f"litter_{name}_{i}": load_world_art(f"litter_{name}_{i}.png")
+            for name in {name for kinds in LITTER.values() for name, _ in kinds}
+            for i in range(LITTER_PICTURES)
+        }
 
     def forget(self):
         self.chunks.clear()
@@ -296,6 +327,17 @@ class GroundPainter:
                 if overlay is not None:
                     image = self.get_tile_image(overlay)
                     chunk.blit(image, image.get_rect(center=center))
+        chunk.blit(self._mottling, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
+        for grid_x, grid_y in tiles_in_rect(area):
+            tile = self.world["tiles"][grid_y][grid_x]
+            if tile["overlay"] is None:
+                name = litter_at(grid_x, grid_y, ground_family(tile["ground"]))
+                if name is not None:
+                    center_x, center_y = tile_center(grid_x, grid_y)
+                    image = self._litter[name]
+                    chunk.blit(
+                        image, image.get_rect(center=(center_x - left, center_y - top))
+                    )
         # Crops are taller than a tile, so they go on after all the soil.
         for grid_x, grid_y in tiles_in_rect(area.inflate(40, 60)):
             crop = self.world["tiles"][grid_y][grid_x].get("object")

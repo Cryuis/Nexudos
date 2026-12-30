@@ -158,6 +158,7 @@ class SettlementObjectTests(unittest.TestCase):
                 "stool",
                 "pots",
                 "barrel",
+                "workbench",
             },
             {piece["name"] for piece in interior.furnishings},
         )

@@ -237,7 +237,7 @@
     17,
     73
    ],
-   "frames": 1,
+   "frames": 4,
    "kind": "solid"
   },
   "boathouse": {
@@ -299,6 +299,106 @@
    ],
    "frames": 1,
    "kind": "crop"
+  },
+  "rail_x": {
+   "label": "Rail Fence X",
+   "footprint": 1,
+   "anchor": [
+    25,
+    36
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "rail_y": {
+   "label": "Rail Fence Y",
+   "footprint": 1,
+   "anchor": [
+    25,
+    36
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "rail_corner": {
+   "label": "Rail Fence Corner",
+   "footprint": 1,
+   "anchor": [
+    25,
+    36
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "scarecrow": {
+   "label": "Scarecrow",
+   "footprint": 1,
+   "anchor": [
+    37,
+    81
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "farm_sign": {
+   "label": "Farm Sign",
+   "footprint": 1,
+   "anchor": [
+    34,
+    49
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "sign_seeds": {
+   "label": "Seed Shop Sign",
+   "footprint": 1,
+   "anchor": [
+    34,
+    63
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "sign_general": {
+   "label": "General Store Sign",
+   "footprint": 1,
+   "anchor": [
+    34,
+    63
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "sign_smith": {
+   "label": "Blacksmith Sign",
+   "footprint": 1,
+   "anchor": [
+    34,
+    63
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "sign_healer": {
+   "label": "Potion Shop Sign",
+   "footprint": 1,
+   "anchor": [
+    34,
+    63
+   ],
+   "frames": 1,
+   "kind": "solid"
+  },
+  "sign_carpenter": {
+   "label": "Carpenter Sign",
+   "footprint": 1,
+   "anchor": [
+    34,
+    63
+   ],
+   "frames": 1,
+   "kind": "solid"
   }
  },
  "trees": {

@@ -57,7 +57,7 @@ class FakeGitHub:
 
 class LauncherTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(tempfile.mkdtemp(prefix="diablo-launcher-test-"))
+        self.root = Path(tempfile.mkdtemp(prefix="nexodus-launcher-test-"))
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         self.github = FakeGitHub()
         self.github.files = {
@@ -161,6 +161,16 @@ class LauncherTests(unittest.TestCase):
             sys.path[:], sys.argv[:] = old[0], old[1]
             os.chdir(old[2])
             sys.dont_write_bytecode = old[3]
+
+    def test_building_replaces_the_program_with_the_old_name(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import build_release
+
+        (self.root / build_release.OLD_EXE_NAME).write_bytes(b"MZ")
+        (self.root / "Nexodus.exe").write_bytes(b"MZ")
+        with mock.patch.multiple(build_release, ROOT=self.root, RELEASE_DIR=self.root / "dist"):
+            build_release.remove_old_program()
+        self.assertEqual(["Nexodus.exe"], [path.name for path in self.root.iterdir()])
 
     def test_crash_is_reported_and_logged(self):
         (self.root / "main.py").write_text("raise ValueError('oops')")

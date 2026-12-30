@@ -1,4 +1,7 @@
-"""Paint the plants and ground tiles for the big map."""
+"""Paint the plants and ground tiles for the big map.
+
+Replaced by tools/gothic, which paints the pictures the game uses now.
+"""
 import math,json,os
 import numpy as np,cv2
 from PIL import Image

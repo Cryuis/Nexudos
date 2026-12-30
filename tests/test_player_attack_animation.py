@@ -44,7 +44,7 @@ class PlayerAttackAnimationTests(unittest.TestCase):
         self.assertEqual(0.0, animation.attack_remaining)
         self.assertIsNone(animation.attack_frame)
 
-    def test_eight_way_isometric_directions_match_diablo_sheet_rows(self):
+    def test_eight_way_isometric_directions_match_sheet_rows(self):
         animation = self.make_animation()
         expected = [
             ((1, 1), 0, "s"),

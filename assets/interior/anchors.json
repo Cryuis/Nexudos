@@ -1,0 +1,38 @@
+{
+ "workbench": [
+  60,
+  48
+ ],
+ "anvil": [
+  28,
+  40
+ ],
+ "forge": [
+  60,
+  105
+ ],
+ "counter": [
+  134,
+  42
+ ],
+ "shelf": [
+  62,
+  79
+ ],
+ "potion_table": [
+  58,
+  44
+ ],
+ "saw_bench": [
+  50,
+  39
+ ],
+ "fruit_crate": [
+  37,
+  29
+ ],
+ "cooking_pot": [
+  32,
+  48
+ ]
+}

@@ -1,4 +1,4 @@
-# Diablo Remake
+# Nexodus
 
 An isometric action RPG prototype made with Python and Pygame Community
 Edition (pygame-ce).
@@ -29,20 +29,23 @@ Start the game with:
 python main.py
 ```
 
-### Launcher.exe and DiabloGame.exe
+### Launcher.exe and Nexodus.exe
 
 The `.exe` files contain Python and pygame, not the game. They run the real
 `main.py`, so changing the game never requires exporting again.
 
-- **Launcher.exe** checks GitHub for the latest push to `main`, downloads the
-  files that changed into a `game` folder beside it, and runs
-  `game/main.py`. This is the only file another computer needs. Put it in an
-  empty folder; the first start downloads the whole game.
-- **DiabloGame.exe** runs the `main.py` beside it straight away, including
+- **Launcher.exe** shows the update notes from `CHANGELOG.md` and checks GitHub
+  for the latest push to `main`. Its big button downloads the files that changed
+  into a `game` folder beside it and runs `game/main.py`. This is the only file
+  another computer needs. Put it in an empty folder; the first start downloads
+  the whole game. Beside a `main.py` of your own, it can run that one instead:
+  choose **This folder (my changes)** at the bottom left.
+- **Nexodus.exe** runs the `main.py` beside it straight away, including
   changes that are not pushed yet. It does not update anything.
 
-Run `build_exe.bat` to rebuild them only after changing `launcher.py` or adding
-a package to `requirements.txt`. Pushing either change to `main` also rebuilds
+Run `build_exe.bat` to rebuild them only after changing `launcher.py`,
+`launcher_window.py`, or adding a package to `requirements.txt`. To try the
+launcher without building it, run `python launcher.py`. Pushing such a change to `main` also rebuilds
 them on GitHub and publishes them on the repository's Releases page.
 
 ### Game controls
@@ -50,9 +53,30 @@ them on GitHub and publishes them on the repository's Releases page.
 - **Left-click a tile:** Move there, routing around trees and practice dummies.
 - **Hold left-click and move the cursor:** Follow the cursor's latest tile.
   Release to finish moving to the last valid destination.
-- **Click a practice dummy:** Move into melee range and attack. Keep holding to
+- **Click a practice dummy** (placed with the world editor): Move into melee range and attack. Keep holding to
   repeat attacks; the dummy takes 10 damage per hit and recovers after reaching
   zero health.
+- **Farm:** Your house stands on your own farm, a short walk from the town's
+  south-west gate. You wake up inside it when the game starts; walk onto the
+  doorway to go out. Plow the grass anywhere on the farm: with the hoe in hand,
+  every plot that can be tilled is outlined. Fill the watering can at the pond.
+- **Fruit:** 35 Philippine fruits grow from seed. Sow in tilled soil, water every
+  day, and pick when the golden mark shows. Most keep standing and bear again.
+- **Set things down:** Make fences, walls, torches, tables and more at the
+  workbench. Put one on the belt and select it to see where it would stand. Click
+  to place it, press `R` to turn it, and right-click to pick it up again. Each item
+  is for outdoors (your farm), indoors (your house), or anywhere.
+- **Shops:** Five huts in town are shops: Binhi (seeds and fruit), Tindahan
+  (general store), Panday (blacksmith), Albularyo (potions), and Karpintero
+  (woodwork). Click the counter to trade. Click an item to buy or sell one;
+  Shift-click buys five or sells the stack.
+- **Crafting tables:** A workbench at home, a cooking pot at Binhi, a forge and an
+  anvil at Panday, a potion table at Albularyo, and a saw bench at Karpintero.
+  The anvil also turns your tools into steel.
+- **Eat and drink:** Ready food or a potion on the belt and click the world.
+- **In the village** tools stay on your belt: it is for talking and trading.
+- **Click a villager:** Walk over and talk. Click again to hear more. Point at
+  one to see their name.
 - **WASD or arrow keys:** Step around the map. Press two direction keys
   together to move diagonally.
 - **Enter your tent:** Walk onto the player tent in the settlement. The hut

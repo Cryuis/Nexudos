@@ -1,14 +1,8 @@
-"""Town NPC that wanders the square and goes home at night.
+"""A villager who walks about by day, talks, and goes home at night.
 
-Town NPC using the 8-direction ``npc_diagonal.png`` sprite sheet.
-
-The sheet is 8 columns x 8 rows: eight animation frames for each of the
-eight visual directions.  Rows were checked against the supplied artwork:
-    0 = front, 1 = front-right, 2 = right profile, 3 = back-right,
-    4 = back, 5 = back-left, 6 = left profile, 7 = front-left.
-
-The image is 1344 x 756, so row boundaries are calculated proportionally
-(94 or 95 pixels high) rather than assuming an integer cell height.
+Who the villagers are is listed in villagers.py. Their pictures are made by
+tools/gothic/villagers.py: 8 walking frames across and 8 facings down, in the
+order front, front-right, right, back-right, back, back-left, left, front-left.
 """
 
 import math
@@ -17,20 +11,14 @@ from pathlib import Path
 
 import pygame
 
+from obj.npc.villagers import VILLAGERS, greeting
 
-NPC_IMAGE_PATH = Path(__file__).resolve().parents[2] / "assets/char/npc/npc_diagonal.png"
-# The sprite sheet is an 8 x 8 grid (8 frames, 8 direction rows).  Cell size is
-# derived from the loaded sheet in ``__init__`` so the subsurface rects always
-# line up with the artwork (npc_diagonal.png is 1344 x 756).
+
+NPC_IMAGE_FOLDER = Path(__file__).resolve().parents[2] / "assets/char/npc"
 NPC_FRAME_COUNT = 8
 NPC_FRAME_DURATION = 1.0 / 8.0
-# Target sprite height so the NPC stands the same height as the player.  The
-# player's walk sprite cell is 96 x 96 but its figure is only ~65 px tall
-# (the rest is padding); the NPC's source figure is ~86 px tall in a ~94 px
-# cell.  Scaling the NPC cell so its figure height equals the player's figure
-# height (~65) makes them stand at the same height on the ground.
-#   npc cell height = 94 * (65 / 86) ≈ 71 px, width scales proportionally (~127 px)
-NPC_TARGET_HEIGHT = 71
+# Rows of the picture below the soles, where the shadow lies.
+NPC_FEET_MARGIN = 6
 NPC_DIRECTION_COUNT = 8
 NPC_DIRECTIONS = ("east", "northeast", "north", "northwest",
                   "west", "southwest", "south", "southeast")
@@ -39,8 +27,6 @@ NPC_DIRECTIONS = ("east", "northeast", "north", "northwest",
 # back, back-left, left, front-left.  Convert direction index to sprite row.
 NPC_ROW_FOR_DIRECTION = (2, 3, 4, 5, 6, 7, 0, 1)
 NPC_HOME_TILE = (48, 27)
-# How many tiles the NPC wanders from home.
-NPC_ROAM = 10
 NPC_WALK_SPEED = 50.0
 # Distance-based walk cycle, mirroring the player's animation: the walk frame
 # advances by how far the NPC has actually moved on screen (not by a timer), so
@@ -61,6 +47,11 @@ NPC_RUN_SPEED = NPC_WALK_SPEED
 # Minimum grid distance the NPC keeps from the player so it never walks into or
 # gets stuck on the player.
 NPC_PLAYER_MIN_DIST = 2
+# Within this many tiles an idle villager looks at the player, and says hello
+# once a day.
+NPC_NOTICE_DIST = 5
+NPC_SPEECH_SECONDS = 5.5
+NPC_GREETING_SECONDS = 2.6
 
 
 def _is_night(game):
@@ -80,35 +71,16 @@ def _is_night(game):
 
 
 class NPC:
-    def __init__(self, start_x, start_y):
-        sheet = pygame.image.load(str(NPC_IMAGE_PATH))
-        if pygame.display.get_surface() is not None:
-            sheet = sheet.convert_alpha()
-
-        # The supplied diagonal sheet has 8 frames across and 8 direction rows.
-        # Use proportional boundaries because 756 / 8 = 94.5 pixels; this
-        # safely alternates 94- and 95-pixel rows without dropping pixels.
-        sheet_w, sheet_h = sheet.get_width(), sheet.get_height()
-        # Scale each frame so the NPC stands the same height as the player.
-        # Width scales proportionally to keep the natural aspect ratio.
-        target_h = NPC_TARGET_HEIGHT
-        self.direction_frames = []
-        for row in range(NPC_DIRECTION_COUNT):
-            row_frames = []
-            top = round(row * sheet_h / NPC_DIRECTION_COUNT)
-            bottom = round((row + 1) * sheet_h / NPC_DIRECTION_COUNT)
-            for frame_index in range(NPC_FRAME_COUNT):
-                left = round(frame_index * sheet_w / NPC_FRAME_COUNT)
-                right = round((frame_index + 1) * sheet_w / NPC_FRAME_COUNT)
-                rect = pygame.Rect(left, top, right - left, bottom - top)
-                frame = sheet.subsurface(rect).copy()
-                if pygame.display.get_surface() is not None:
-                    frame = frame.convert_alpha()
-                if frame.get_height() != target_h:
-                    new_w = max(1, round(frame.get_width() * target_h / frame.get_height()))
-                    frame = pygame.transform.scale(frame, (new_w, target_h))
-                row_frames.append(frame)
-            self.direction_frames.append(row_frames)
+    def __init__(self, start_x, start_y, villager=VILLAGERS[0]):
+        self.villager = villager
+        self.name = villager.name
+        self.direction_frames = self._load_frames(villager.look)
+        self.speech = None
+        self.speech_remaining = 0.0
+        self.waiting = 0.0
+        self.next_line = 0
+        self.greeted_day = None
+        self.glance_timer = random.uniform(2.0, 6.0)
 
         # Keep the common aliases so callers and tests can reach the frames.
         self.frames = self.direction_frames
@@ -143,13 +115,12 @@ class NPC:
         # breathing bob so the NPC does not look frozen while standing.
         self.idle_frame = 0
         self.idle_timer = 0.0
-        self.idle_time = 0.0
         self._last_direction_index = self.direction_index
 
         self.image = self.direction_frames[self.direction_index][0]
         self.x = float(start_x)
         self.y = float(start_y)
-        self.home_tile = NPC_HOME_TILE
+        self.home_tile = (round(start_x), round(start_y))
         self.move_start = None
         self.move_target = None
         self.move_elapsed = 0.0
@@ -160,6 +131,69 @@ class NPC:
         self.alpha = 255.0
         self.going_home = False
         self.idle_timer = random.uniform(2.0, 8.0)
+
+    @staticmethod
+    def _load_frames(look):
+        sheet = pygame.image.load(str(NPC_IMAGE_FOLDER / f"villager_{look}.png"))
+        if pygame.display.get_surface() is not None:
+            sheet = sheet.convert_alpha()
+        width = sheet.get_width() // NPC_FRAME_COUNT
+        height = sheet.get_height() // NPC_DIRECTION_COUNT
+        return [
+            [
+                sheet.subsurface((frame * width, row * height, width, height))
+                for frame in range(NPC_FRAME_COUNT)
+            ]
+            for row in range(NPC_DIRECTION_COUNT)
+        ]
+
+    # ------------------------------------------------------------------
+    # Talking
+    # ------------------------------------------------------------------
+    def say(self, text, seconds=NPC_SPEECH_SECONDS):
+        self.speech = text
+        self.speech_remaining = seconds
+
+    def wait(self, seconds):
+        """Stop at the next tile and stay there for a while."""
+        self.waiting = max(self.waiting, seconds)
+        self.move_path = []
+
+    def talk(self, game):
+        """Say the next line to the player."""
+        lines = self.villager.lines
+        if _is_night(game) and self.villager.night_lines:
+            lines = self.villager.night_lines
+        self.greeted_day = int(getattr(game, "total_days", 0))
+        self.say(lines[self.next_line % len(lines)])
+        self.next_line += 1
+        self.wait(NPC_SPEECH_SECONDS + 1.0)
+
+    def _notice_player(self, game, delta_seconds):
+        """Look at a player who is near, or now and then somewhere else."""
+        player = getattr(game, "player", None)
+        if player is None:
+            return
+        distance = max(abs(player.x - self.x), abs(player.y - self.y))
+        if distance <= NPC_NOTICE_DIST:
+            self.look_at(player.x, player.y)
+            day = int(getattr(game, "total_days", 0))
+            # One voice at a time.
+            if self.greeted_day != day and not any(
+                npc.speech for npc in getattr(game, "npcs", ())
+            ):
+                self.greeted_day = day
+                self.say(
+                    greeting(float(getattr(game, "time_of_day", 12.0))),
+                    NPC_GREETING_SECONDS,
+                )
+            return
+        self.glance_timer -= delta_seconds
+        if self.glance_timer <= 0.0:
+            self.glance_timer = random.uniform(2.0, 7.0)
+            self._set_direction(
+                (self.direction_index + random.choice((-1, 1))) % NPC_DIRECTION_COUNT
+            )
 
     # ------------------------------------------------------------------
     # Direction helpers
@@ -356,16 +390,32 @@ class NPC:
         return True
 
     def _random_destination(self, game):
+        posts = [
+            post
+            for post in self.villager.posts
+            if post != (round(self.x), round(self.y))
+        ]
+        roam = 1 if posts else self.villager.roam
+        center = random.choice(posts) if posts else self.home_tile
         for _ in range(100):
-            x = self.home_tile[0] + random.randint(-NPC_ROAM, NPC_ROAM)
-            y = self.home_tile[1] + random.randint(-NPC_ROAM, NPC_ROAM)
+            x = center[0] + random.randint(-roam, roam)
+            y = center[1] + random.randint(-roam, roam)
             if (
                 game.is_inside_grid(x, y)
                 and not game.is_blocked(x, y)
+                and not self._is_on_a_doorstep(game, x, y)
                 and not self._is_too_close_to_player(game, x, y)
             ):
                 return (x, y)
         return None
+
+    @staticmethod
+    def _is_on_a_doorstep(game, x, y):
+        """Nobody stops in a doorway or right in front of one."""
+        return any(
+            abs(x - door[0]) <= 1 and abs(y - door[1]) <= 1
+            for door in game.outdoor_house_doors()
+        )
 
     def _is_too_close_to_player(self, game, x, y):
         """True if grid tile (x, y) is the player's tile or within
@@ -442,8 +492,7 @@ class NPC:
             self.image = frames[self.frame_index % len(frames)]
         else:
             # Standing still: hold the first frame of the facing row (clean
-            # idle stand) instead of freezing mid-walk-cycle. idle_time keeps
-            # ticking so draw() can add a subtle breathing bob. Reset the walk
+            # idle stand) instead of freezing mid-walk-cycle. Reset the walk
             # distance so the next walk starts fresh from frame 0 (the player
             # does the same in its stop()).
             self.animation_timer = 0.0
@@ -454,14 +503,18 @@ class NPC:
             self.animation_frame = 0
             self.current_frame = 0
             self.idle_frame = 0
-            self.idle_time += delta_seconds
             self.image = frames[0]
 
     def update(self, game, delta_seconds):
         if getattr(game, "scene", "outdoor") != "outdoor":
             return
 
-        night = _is_night(game)
+        if self.speech is not None:
+            self.speech_remaining -= delta_seconds
+            if self.speech_remaining <= 0.0:
+                self.speech = None
+        # Those who keep watch carry on as if it were day.
+        night = _is_night(game) and not self.villager.stays_up
 
         if (not night) and self.hidden:
             self.hidden = False
@@ -551,7 +604,9 @@ class NPC:
             self._update_animation(delta_seconds, True)
             return
 
-        if self.state == "idle" and not night:
+        if self.waiting > 0.0:
+            self.waiting -= delta_seconds
+        elif self.state == "idle" and not night:
             self.idle_timer -= delta_seconds
             if self.idle_timer <= 0.0:
                 destination = self._random_destination(game)
@@ -564,11 +619,8 @@ class NPC:
                         return
                 self.idle_timer = random.uniform(2.0, 6.0)
 
-        # When standing still, the NPC looks at the player instead of keeping
-        # whatever direction it last walked in. While walking it keeps facing
-        # its movement direction (set in _start_next_step).
-        if not walking and getattr(game, "player", None) is not None:
-            self.look_at(game.player.x, game.player.y)
+        if not walking:
+            self._notice_player(game, delta_seconds)
 
         self._update_animation(delta_seconds, walking)
 
@@ -579,23 +631,15 @@ class NPC:
         if self.alpha < 255.0:
             image = image.copy()
             image.set_alpha(int(round(self.alpha)))
-        # Gentle breathing bob while standing still so the NPC does not look
-        # frozen; no offset while walking (the walk cycle already moves it).
-        offset_y = 0
-        if not self.is_walking and not self.walking:
-            offset_y = round(math.sin(self.idle_time * 2.2) * 1.4)
-        rect = image.get_rect(
-            midbottom=(
-                round(ground_position[0]),
-                round(ground_position[1]) + offset_y,
-            )
-        )
-        surface.blit(image, rect)
+        surface.blit(image, self.get_rect(ground_position))
 
     def get_rect(self, ground_position):
-        """Bounding rect of the NPC sprite, used for collision and occlusion."""
+        """Where the picture goes, with the soles on the ground position."""
         return self.image.get_rect(
-            midbottom=(round(ground_position[0]), round(ground_position[1]))
+            midbottom=(
+                round(ground_position[0]),
+                round(ground_position[1]) + NPC_FEET_MARGIN,
+            )
         )
 
     # Convenience helpers for callers and tests that expect sprite-style access.

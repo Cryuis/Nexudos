@@ -17,7 +17,9 @@ from obj.weed.weed import WEED_OBJECT
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 WORLD_PATH = PROJECT_ROOT / "world.json"
-WORLD_FORMAT = "diablo-remake-world"
+WORLD_FORMAT = "nexodus-world"
+# Worlds saved before the game had its name still open.
+WORLD_FORMATS = (WORLD_FORMAT, "diablo-remake-world")
 WORLD_VERSION = 1
 OUTDOOR_ATLAS_ASSET = "assets/tiles/outdoor.png"
 OUTDOOR_ATLAS_WIDTH = 1601
@@ -55,7 +57,7 @@ HALF_TILE_HEIGHT = TILE_HEIGHT // 2
 # has the same shape as before: rows of tile dictionaries.
 COMPACT_FILE_VERSION = 2
 # Extra information about the map that is kept as it is.
-WORLD_DETAILS = ("spawn", "npc_home", "places", "travel")
+WORLD_DETAILS = ("spawn", "npc_home", "places", "travel", "farm", "village", "shops")
 
 # Every water picture comes in this many frames.
 WATER_FRAME_COUNT = 3
@@ -237,7 +239,7 @@ def load_tile_image(tile_reference):
 def validate_world(world):
     if not isinstance(world, dict):
         raise ValueError("World data must be a JSON object.")
-    if world.get("format") != WORLD_FORMAT:
+    if world.get("format") not in WORLD_FORMATS:
         raise ValueError("World file has an unsupported format.")
     if world.get("version") != WORLD_VERSION:
         raise ValueError(f"World file version must be {WORLD_VERSION}.")
@@ -289,7 +291,7 @@ def validate_world(world):
 
 def expand_world(data):
     """Turn a compact map file into rows of tile dictionaries."""
-    if data.get("format") != WORLD_FORMAT:
+    if data.get("format") not in WORLD_FORMATS:
         raise ValueError("World file has an unsupported format.")
     if data.get("width") != GRID_WIDTH or data.get("height") != GRID_HEIGHT:
         raise ValueError(

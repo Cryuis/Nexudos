@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pygame
 
+from obj.hud.trade_panel import TradePanel
 from obj.hud.chest_panel import ChestPanel, draw_item_count, load_icon, loot_icon
 from obj.terrain.terrain import build_overview
 
@@ -102,6 +103,8 @@ LOG_FADE = 1.5
 LOG_MAX_LINES = 4
 
 # Tools are kept one to a slot; everything else piles up into stacks.
+# Marks that the anvil leaves on a tool.
+TOOL_CHANGES = ("title", "power", "capacity")
 UNSTACKABLE_ITEMS = frozenset(("Hoe", "Axe", "Pickaxe", "Watering Can"))
 PACK_COLUMNS = 10
 PACK_ROWS = 4
@@ -162,23 +165,6 @@ def _wrap_text(font, text, max_width):
         else:
             line = candidate
     return lines + [line] if line else lines
-
-
-def _make_potion_icon(color):
-    icon = pygame.Surface((48, 48), pygame.SRCALPHA)
-    pygame.draw.polygon(
-        icon,
-        (45, 37, 30, 255),
-        ((18, 8), (30, 8), (30, 16), (36, 23), (34, 40), (14, 40), (12, 23), (18, 16)),
-    )
-    pygame.draw.polygon(
-        icon,
-        (*color, 255),
-        ((19, 19), (29, 19), (33, 24), (31, 37), (17, 37), (15, 24)),
-    )
-    pygame.draw.rect(icon, (190, 164, 116, 255), (19, 5, 10, 5), border_radius=1)
-    pygame.draw.line(icon, (220, 219, 196, 220), (19, 21), (17, 32), 2)
-    return icon
 
 
 class Hud:
@@ -311,10 +297,11 @@ class Hud:
         self.discovered_materials = set()
         self.crafting_callback = None
         self.potion_icons = {
-            "healing_potion": _make_potion_icon((184, 48, 38)),
-            "mana_potion": _make_potion_icon((62, 112, 212)),
+            "healing_potion": load_icon("assets/items/healing_potion.png"),
+            "mana_potion": load_icon("assets/items/mana_potion.png"),
         }
         self.chest_panel = ChestPanel()
+        self.trade = TradePanel(self)
         self.item_slots = [None] * ITEM_SLOT_COUNT
         self.time_info = None
         self.item_slots[0] = {
@@ -443,6 +430,8 @@ class Hud:
         del self.messages[: max(0, len(self.messages) - 6)]
 
     def is_over_ui(self, position):
+        if self.trade.is_open:
+            return True
         if self.rect.collidepoint(position):
             return True
         if self.chest_panel.is_open and self.chest_panel.rect.collidepoint(
@@ -454,7 +443,7 @@ class Hud:
         )
 
     def is_modal(self):
-        return self.panel_key in ("menu", "craft")
+        return self.trade.is_open or self.panel_key in ("menu", "craft")
 
     def button_at(self, position):
         if not self.rect.collidepoint(position):
@@ -543,6 +532,7 @@ class Hud:
                 "water_charges", WATERING_CAN_CAPACITY if item.get("filled") else 0
             ),
         }
+        belt_item.update({key: item[key] for key in TOOL_CHANGES if key in item})
         if isinstance(belt_item["icon"], (str, Path)):
             belt_item["icon"] = loot_icon(belt_item["icon"])
         return belt_item
@@ -639,7 +629,7 @@ class Hud:
         }
         # Keep watering-can charge state so a half-full can stays half-full
         # when it moves between the chest, the pack, and the belt.
-        for key in ("filled", "water_charges"):
+        for key in ("filled", "water_charges", *TOOL_CHANGES):
             if key in item:
                 entry[key] = item[key]
         self.inventory.append(entry)
@@ -744,6 +734,15 @@ class Hud:
     # Events
     # ------------------------------------------------------------------
     def handle_event(self, event):
+        if self.trade.is_open and event.type in (
+            pygame.KEYDOWN,
+            pygame.KEYUP,
+            pygame.MOUSEMOTION,
+            pygame.MOUSEBUTTONDOWN,
+            pygame.MOUSEBUTTONUP,
+            pygame.MOUSEWHEEL,
+        ):
+            return self.trade.handle_event(event)
         if self.chest_panel.is_open:
             if event.type == pygame.MOUSEMOTION:
                 self.chest_panel.hovered_button = self.chest_panel.button_at(
@@ -878,6 +877,8 @@ class Hud:
         if self.panel_key is not None:
             self._draw_panel(screen, player, world, scene)
         self._draw_time(screen)
+        self._draw_gold(screen, player)
+        self.trade.draw(screen)
         self.chest_panel.draw(screen, self.hud_height, self.font, self.log_font)
         cell = self.chest_panel.hovered_cell
         if (
@@ -891,6 +892,15 @@ class Hud:
                 self.chest_panel.items[cell],
                 self.chest_panel.cell_rect(cell),
             )
+
+    def _draw_gold(self, screen, player):
+        """The purse, on a small plate under the date panel."""
+        text = self.font.render(f"{player.gold} gold", True, GOLD_COLOR)
+        plate = text.get_rect().inflate(20, 8)
+        plate.topright = (screen.get_width() - 12, 112)
+        pygame.draw.rect(screen, (22, 15, 10), plate)
+        pygame.draw.rect(screen, PANEL_INNER_EDGE, plate, 1)
+        screen.blit(text, text.get_rect(center=plate.center))
 
     def _draw_time(self, screen):
         info = getattr(self, "time_info", None)
@@ -1209,7 +1219,7 @@ class Hud:
 
     def _draw_item_tooltip(self, screen, item, anchor):
         """Show an item's name and description above its slot."""
-        title = item["name"]
+        title = item.get("title", item["name"])
         if item.get("count", 1) > 1:
             title = f"{title} x{item['count']}"
         surfaces = [self.font.render(title, True, GOLD_COLOR)]

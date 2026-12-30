@@ -39,7 +39,7 @@ from obj.statue.statue import STATUE_VARIANTS, Statue
 from obj.tent.tent import TENT_VARIANTS, Tent
 from obj.terrain.terrain import GroundPainter, build_overview, tiles_in_rect
 from obj.tree.tree import TREE_ASSET, Tree, tree_variant
-from obj.weed.weed import WEED_OBJECT, Weed
+from obj.weed.weed import WEED_OBJECT, Weed, weed_variant
 from world_editor.world_data import (
     GRID_HEIGHT,
     GRID_WIDTH,
@@ -750,7 +750,9 @@ class WorldEditor:
                     grid_x + (width - 1) / 2,
                     world_object,
                     ground_position,
-                    "",
+                    str(weed_variant(grid_x, grid_y))
+                    if world_object == WEED_OBJECT
+                    else "",
                 )
             )
 
@@ -762,7 +764,7 @@ class WorldEditor:
             elif drawable_type in ROCK_OBJECTS:
                 self.rock.draw(surface, ground_position, drawable_type)
             elif drawable_type == WEED_OBJECT:
-                self.weed.draw(surface, ground_position)
+                self.weed.draw(surface, ground_position, int(kind))
             elif drawable_type == "practice_dummy":
                 self.practice_dummy.draw(surface, ground_position)
             elif drawable_type in FENCE_VARIANTS:

@@ -62,6 +62,8 @@ class Player:
                 animation.till_remaining = 0.0
             if hasattr(animation, "till_frame"):
                 animation.till_frame = None
+            if hasattr(animation, "stop_work"):
+                animation.stop_work()
         target_x, target_y = destination
         delta_x = target_x - self.x
         delta_y = target_y - self.y
@@ -124,8 +126,8 @@ class Player:
     def attack(self, delta_x, delta_y):
         self.animation.start_attack(delta_x, delta_y)
 
-    def till(self, delta_x, delta_y):
-        self.animation.start_till(delta_x, delta_y)
+    def till(self, delta_x, delta_y, tool=None):
+        self.animation.start_till(delta_x, delta_y, tool)
 
     def get_rect(self, ground_position):
         return self.animation.get_rect(

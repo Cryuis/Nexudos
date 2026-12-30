@@ -9,6 +9,7 @@ eave span (13 tiles) with the door centered on the front-right cutaway wall.
 
 import pygame
 
+from obj.house.rooms import room_pieces
 from obj.interior.barrel import Barrel
 from obj.interior.bed import Bed
 from obj.interior.chest import Chest
@@ -75,7 +76,10 @@ def _tile_center(grid_x, grid_y):
 class HouseInterior:
     """Builds and draws the walk-in room inside the village cottage."""
 
-    def __init__(self):
+    def __init__(self, shop=None):
+        """The player's own room, or the room of one of the shops."""
+        self.shop = shop
+        self.placed_tiles = set()
         self.world = new_world()
         # World position of the drawing surface's top left corner.
         self.draw_origin = (0, 0)
@@ -123,7 +127,8 @@ class HouseInterior:
                     self.border_tiles.add((grid_x, grid_y))
                     self.blocked_tiles.add((grid_x, grid_y))
 
-        for furnishing_class, local_tile in FURNISHING_PLACEMENTS:
+        placements = FURNISHING_PLACEMENTS if self.shop is None else ()
+        for furnishing_class, local_tile in placements:
             piece = furnishing_class()
             local_x, local_y = local_tile
             width, depth = piece.footprint
@@ -144,6 +149,11 @@ class HouseInterior:
             )
             if piece.blocks:
                 self.blocked_tiles.update(tiles)
+
+        for piece in room_pieces(self.shop, self.to_world_tile):
+            self.furnishings.append(piece)
+            if piece["blocks"]:
+                self.blocked_tiles.update(piece["tiles"])
 
         self._build_walls()
 
@@ -234,7 +244,17 @@ class HouseInterior:
         ]
         self.cutaway_posts = [bottom_corner]
 
+    def set_placed(self, pieces):
+        """Show what the player has set down here, instead of what was before."""
+        self.furnishings = [p for p in self.furnishings if not p.get("placed")]
+        self.placed_tiles = {
+            tile for piece in pieces if piece["blocks"] for tile in piece["tiles"]
+        }
+        self.furnishings += pieces
+
     def is_blocked(self, grid_x, grid_y):
+        if (grid_x, grid_y) in self.placed_tiles:
+            return True
         return (grid_x, grid_y) in self.blocked_tiles
 
     def _on_surface(self, point):
@@ -273,7 +293,41 @@ class HouseInterior:
         front_x, front_y = max(piece["tiles"], key=lambda t: (t[0] + t[1], t[0]))
         return (front_x + front_y, front_x)
 
+    @staticmethod
+    def _stands_behind(piece, player_position):
+        """Whether a long piece is farther away than the player."""
+        x, y = player_position
+        return (
+            x > max(tile[0] for tile in piece["tiles"]) + 0.4
+            or y > max(tile[1] for tile in piece["tiles"]) + 0.4
+        )
+
+    def service_at(self, position):
+        """The piece with something to offer under a point, or None."""
+        found = [
+            piece
+            for piece in self.furnishings
+            if piece.get("service") and self._piece_rect(piece).collidepoint(position)
+        ]
+        # The solid part of a picture counts for more than its frame.
+        for piece in sorted(found, key=self._furnishing_depth, reverse=True):
+            rect = self._piece_rect(piece)
+            spot = round(position[0] - rect.left), round(position[1] - rect.top)
+            if (
+                0 <= spot[0] < rect.width
+                and 0 <= spot[1] < rect.height
+                and piece["image"].get_at(spot)[3] > 150
+            ):
+                return piece
+        return None
+
     def _piece_rect(self, piece):
+        if "anchor" in piece:
+            x, y = _tile_center(*piece.get("base", piece["tiles"][0]))
+            anchor_x, anchor_y = piece["anchor"]
+            return piece["image"].get_rect(
+                topleft=(round(x) - anchor_x, round(y) - anchor_y)
+            )
         centers = [_tile_center(tx, ty) for tx, ty in piece["tiles"]]
         avg_x = sum(cx for cx, _ in centers) / len(centers)
         max_y = max(cy for _, cy in centers)
@@ -322,7 +376,12 @@ class HouseInterior:
         """Draw furnishings (and front closure) on the correct side of the player."""
         player_key = (player_position[0] + player_position[1], player_position[0])
         for piece in sorted(self.furnishings, key=self._furnishing_depth):
-            if (self._furnishing_depth(piece) <= player_key) == before_player:
+            behind = (
+                self._stands_behind(piece, player_position)
+                if "anchor" in piece
+                else self._furnishing_depth(piece) <= player_key
+            )
+            if behind == before_player:
                 self._draw_piece(surface, piece)
         if not before_player:
             self._draw_front_closure(surface)
