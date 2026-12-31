@@ -26,8 +26,7 @@ FOOTPRINTS = {
     "fruit_crate": (1, 1), "cooking_pot": (1, 1), "keeper": (1, 1),
 }
 OLD_PIECES = {"barrel": Barrel, "firewood": Firewood, "pots": Pots}
-KEEPER_ROW = 1  # the villager picture that looks towards the door
-KEEPER_ANCHOR = (30, 86)
+KEEPER_ANCHOR = (44, 102)
 
 COUNTER = (3, 4)
 KEEPER = (2, 6)
@@ -77,11 +76,8 @@ def _art(kind):
 
 
 def _keeper(look):
-    sheet = pygame.image.load(str(ROOT / f"assets/char/npc/villager_{look}.png"))
-    if pygame.display.get_surface() is not None:
-        sheet = sheet.convert_alpha()
-    width, height = sheet.get_width() // 8, sheet.get_height() // 8
-    return sheet.subsurface((0, KEEPER_ROW * height, width, height)).copy()
+    image = pygame.image.load(str(ROOT / f"assets/char/npc/keeper_{look}.png"))
+    return image.convert_alpha() if pygame.display.get_surface() is not None else image
 
 
 def placed_piece(name, turn, base, tiles):

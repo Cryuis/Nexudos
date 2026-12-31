@@ -1,4 +1,7 @@
-"""Pictures of every fruit, seed bag, plant and made thing in the catalog."""
+"""Small pictures of every crop, seed bag and made thing in the catalog.
+
+The plants they grow on are in crops.py.
+"""
 
 import math
 
@@ -7,8 +10,6 @@ import numpy as np
 from scipy import ndimage
 
 from common import finish
-import plants
-from plants import Canvas, frond, limb, shade
 
 S = 6  # icons are drawn this many times larger
 SIZE = 48
@@ -111,12 +112,12 @@ BUNCH = ((14, 20), (24, 17), (34, 20), (19, 28), (29, 28), (15, 35), (33, 35), (
 
 def atis(i):
     i.stem(24, 13)
-    i.solid(i.oval(24, 28, 15, 14), (118, 136, 78), i.scales(24, 28, 6.2), 0.12)
+    i.solid(i.oval(24, 28, 15, 14), (156, 184, 96), i.scales(24, 28, 6.2), 0.12)
 
 
 def avocado(i):
     i.stem(24, 9)
-    i.solid(i.outline(24, 29, lambda a: 13.5 + 4.5 * np.clip(-np.sin(a), 0, 1) ** 3), (62, 78, 38), i.speckle(0.35, 90), 0.25)
+    i.solid(i.outline(24, 29, lambda a: 13.5 + 4.5 * np.clip(-np.sin(a), 0, 1) ** 3), (110, 66, 80), i.speckle(0.35, 90), 0.25)
     i.leaf(25, 9, -0.2, 12)
 
 
@@ -151,7 +152,7 @@ def star_apple(i):
 def durian(i):
     i.stem(24, 12, 6)
     spikes = lambda a: 15.5 + 2.6 * np.abs(((a * 13 / math.pi) % 1) - 0.5) * 2
-    i.solid(i.outline(24, 28, spikes), (136, 124, 58), i.scales(24, 28, 4.6, 0.32), 0.1)
+    i.solid(i.outline(24, 28, spikes), (172, 158, 70), i.scales(24, 28, 4.6, 0.32), 0.1)
     for y in range(17, 42, 5):
         for x in range(12 + (y // 5 % 2) * 2, 38, 5):
             if ((x - 24) / 13) ** 2 + ((y - 28) / 12) ** 2 < 1:
@@ -160,7 +161,7 @@ def durian(i):
 
 def soursop(i):
     i.stem(25, 11)
-    i.solid(i.outline(24, 27, lambda a: 14 + 3.4 * np.clip(np.sin(a), 0, 1) ** 4 + 1.6 * np.cos(a - 0.5)), (70, 98, 48), i.speckle(0.2), 0.15)
+    i.solid(i.outline(24, 27, lambda a: 14 + 3.4 * np.clip(np.sin(a), 0, 1) ** 4 + 1.6 * np.cos(a - 0.5)), (86, 140, 58), i.speckle(0.2), 0.15)
     for k in range(34):
         x, y = 24 + (i.rng.random() - 0.5) * 21, 28 + (i.rng.random() - 0.5) * 21
         if (x - 24) ** 2 + (y - 28) ** 2 > 120:
@@ -184,7 +185,7 @@ def cashew(i):
 
 def jackfruit(i):
     i.stem(24, 8, 5)
-    i.solid(i.oval(24, 27, 14, 18.5, 0.12), (146, 138, 62), i.scales(24, 27, 3.4, 0.4), 0.06)
+    i.solid(i.oval(24, 27, 14, 18.5, 0.12), (196, 184, 76), i.scales(24, 27, 3.4, 0.4), 0.06)
 
 
 def wax_apple(i):
@@ -337,74 +338,35 @@ def seed_bag(fruit):
     return picture
 
 
-# ---- plants ------------------------------------------------------------------
-PLANT = (64, 76)
-FOOT = (32, 66)
+# ---- vegetables ---------------------------------------------------------------
+def spinach(i):
+    for a, length in ((-2.45, 23), (-0.7, 23), (-2.05, 26), (-1.1, 26), (-1.57, 29)):
+        i.line(24, 42, 24 + math.cos(a) * 12, 42 + math.sin(a) * 12, 2.2, (176, 198, 112))
+        x, y = 24 + math.cos(a) * length * 0.62, 42 + math.sin(a) * length * 0.80
+        i.solid(i.oval(x, y, 9.6, 6.4, a, 1.8), (84, 150, 54), i.speckle(0.18), 0.16)
+        i.line(24 + math.cos(a) * 9, 42 + math.sin(a) * 9, x + math.cos(a) * 7, y + math.sin(a) * 7, 0.7, (170, 204, 112))
+    i.line(18.5, 38, 29.5, 38, 2.6, (196, 158, 92))
 
 
-def _leaves(c, rng, x, y, rx, ry, count, base, z=1.0):
-    items = []
-    for _ in range(count):
-        u = rng.normal(size=3)
-        u /= np.linalg.norm(u)
-        q = 0.45 + 0.6 * rng.random()
-        items.append((u[2], x + u[0] * rx * q, y + u[1] * ry * q, u))
-    for _, px, py, u in sorted(items, key=lambda n: n[0]):
-        light = max(0, -0.5 * u[0] - 0.7 * u[1] + 0.35 * u[2])
-        tone = (0.34 + 0.95 * light) * (0.85 + 0.3 * rng.random()) * z
-        c.blob(px, py, 1.7, 0.9, rng.random() * math.pi, shade(base, tone))
+def cabbage(i):
+    for a in (2.75, 0.4, 2.1, 1.05):
+        i.solid(i.oval(24 + math.cos(a) * 9, 28 + math.sin(a) * 6, 13, 10, a), (74, 134, 70), i.speckle(0.2), 0.08)
+    i.solid(i.oval(24, 25, 15, 14), (160, 204, 108), i.speckle(0.14), 0.22)
+    i.solid(i.oval(20, 23, 9.5, 12, 0.35), (186, 222, 132), i.speckle(0.1), 0.18)
+    for x0, y0, x1, y1 in ((24, 38, 23, 14), (24, 37, 14, 19), (24, 37, 34, 18), (24, 38, 11, 27), (24, 38, 37, 27)):
+        i.line(x0, y0, x1, y1, 0.8, (222, 238, 184))
 
 
-def plant(habit, growth, fruit=None, seed=0):
-    """A crop at one of three sizes (0, 1, 2), bearing fruit if given."""
-    rng = np.random.default_rng([seed, growth, sum(map(ord, habit))])
-    c = Canvas(*PLANT)
-    x, y = FOOT
-    k = (0.42, 0.72, 1.0)[growth]
-    spots, size = [], 11
-    if habit in ("tree", "bush"):
-        tall = (40 if habit == "tree" else 20) * k
-        limb(c, rng, x, y, x + 1, y - tall * 0.62, 4.6 * k + 1, 3 * k + 0.6, plants.BARK)
-        if growth:
-            limb(c, rng, x, y - tall * 0.45, x - 9 * k, y - tall * 0.95, 2 * k + 0.5, 1, plants.BARK)
-            limb(c, rng, x, y - tall * 0.5, x + 10 * k, y - tall * 0.92, 2 * k + 0.5, 1, plants.BARK)
-        top = y - tall
-        for dx, dy, r in ((-9, 2, 11), (10, 3, 11), (0, -6, 13), (0, 6, 12)):
-            _leaves(c, rng, x + dx * k, top + dy * k, r * k + 1, r * 0.78 * k + 1, int(150 * k * k) + 24, (70, 82, 40))
-        spots = [(-13, 5), (12, 6), (-3, -5), (5, 9), (-6, 13), (15, -4)]
-        spots = [(x + a, top + b) for a, b in spots]
-    elif habit == "palm":
-        tall = 40 * k
-        limb(c, rng, x, y, x + 2 * k, y - tall, 5 * k + 1, 3.4 * k + 1, (92, 78, 56))
-        for a in sorted(np.linspace(0, math.tau, 9, endpoint=False) + 0.3, key=math.sin):
-            frond(c, rng, x + 2 * k, y - tall, a, 25 * k + 3, 0.42, (74, 86, 44), 0.24)
-        spots = [(x - 4, y - tall + 7), (x + 7, y - tall + 8), (x + 2, y - tall + 12)]
-        size = 12
-    elif habit == "vine":
-        for n in range(int(5 + 6 * k)):
-            a = n * 2.4
-            r = (6 + 12 * rng.random()) * k
-            px, py = x + math.cos(a) * r * 1.25, y - 3 + math.sin(a) * r * 0.5
-            c.line(x, y - 3, px, py, 1.0, (70, 78, 40))
-            _leaves(c, rng, px, py - 2, 5.5 * k + 1, 3.2 * k + 1, 26, (74, 90, 42))
-        spots = [(x - 12, y - 3), (x + 12, y - 2), (x + 1, y + 1)]
-        size = 15
-    else:  # ground: a rosette of blades with the fruit standing in the middle
-        for a in sorted(np.linspace(0, math.tau, 15, endpoint=False), key=math.sin):
-            reach = (15 + 4 * rng.random()) * k
-            mx, my = x + math.cos(a) * reach * 0.6, y - 9 * k + math.sin(a) * reach * 0.2
-            ex, ey = x + math.cos(a) * reach, y - 7 * k + math.sin(a) * reach * 0.42
-            tone = 0.62 - 0.28 * math.cos(a) + 0.2 * rng.random()
-            c.line(x, y - 2, mx, my, 2.0, shade((84, 98, 58), tone))
-            c.line(mx, my, ex, ey, 1.2, shade((100, 112, 66), tone))
-        spots, size = [(x, y - 17)], 22
-    shadow = [(x + 4, y, 19 * k + 4, 6 * k + 2, 0.45)]
-    picture = c.result(shadow)
-    if fruit is not None:
-        small = shrink(fruit, size)
-        for px, py in spots:
-            paste(picture, small, round(px - size / 2), round(py - size / 2))
-    return picture
+PICTURES.update(spinach=spinach, cabbage=cabbage)
+
+
+def bright(picture):
+    """Clear colors for small pictures, with a dark line round them."""
+    out = finish(picture, exposure=1.22, saturation=1.10, contrast=0.90, palette=False).astype(np.float32)
+    solid = out[..., 3] > 110
+    ring = ndimage.binary_dilation(solid, np.ones((3, 3))) & ~solid
+    out[ring] = (26, 16, 10, 235)
+    return out.astype(np.uint8)
 
 
 # ---- made things -------------------------------------------------------------
@@ -563,23 +525,16 @@ GOODS = {
 
 
 def make_all():
-    """Yield (file name, finished picture) for assets/items and assets/crops."""
-    from_catalog = __import__("obj.items.catalog", fromlist=["FRUITS"]).FRUITS
+    """Yield (file name, finished picture) for assets/items."""
+    from_catalog = __import__("obj.items.catalog", fromlist=["CROPS"]).CROPS
     # Small pictures keep their own colors: the shared palette has no purple.
     icon = dict(saturation=0.92, contrast=1.0, palette=False)
-    purple = ("duhat", "ubas", "caimito", "mangosteen", "pili")
-    grown = dict(saturation=0.95, dither=4)
-    for n, crop in enumerate(from_catalog):
+    for n, key in enumerate(from_catalog):
         i = Icon(n + 20)
-        PICTURES[crop.key](i)
+        PICTURES[key](i)
         fruit = i.picture()
-        yield f"assets/items/{crop.key}.png", finish(fruit, **icon)
-        yield f"assets/items/{crop.key}_seeds.png", finish(seed_bag(fruit), **icon)
-        yield f"assets/crops/{crop.key}.png", finish(
-            plant(crop.habit, 2, fruit, n), **grown, palette=crop.key not in purple)
-    for habit in ("tree", "bush", "palm", "vine", "ground"):
-        for growth in range(3):
-            yield f"assets/crops/young_{habit}_{growth}.png", finish(plant(habit, growth), **grown)
+        yield f"assets/items/{key}.png", bright(fruit)
+        yield f"assets/items/{key}_seeds.png", bright(seed_bag(fruit))
     for n, (name, draw) in enumerate(GOODS.items()):
         i = Icon(n)
         draw(i)

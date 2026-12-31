@@ -6,6 +6,7 @@ from pathlib import Path
 import pygame
 
 from obj.scenery.scenery import TREE_ANCHORS, load_world_art
+from obj.scenery.wind import Swayer
 
 
 TREE_ASSET = "assets/tree/tree.png"
@@ -18,20 +19,33 @@ TREE_IMAGE_PATH = Path(__file__).resolve().parents[2] / TREE_ASSET
 # How long a tree keeps shaking after being hit.
 TREE_SHAKE_DURATION = 0.4
 TREE_FALL_DURATION = 1.15
-TREE_FALL_FRAME_COUNT = 18
+TREE_FALL_FRAME_COUNT = 40
 SHAKE_DURATION = TREE_SHAKE_DURATION
 SHAKE_ANIMATION_DURATION = TREE_SHAKE_DURATION
 TREE_SHAKE_ANIMATION_DURATION = TREE_SHAKE_DURATION
 
 
+JUNGLE_KINDS = sum(name.startswith("jungle_") for name in TREE_ANCHORS)
+
+
 def tree_variant(grid_x, grid_y, family):
     """Which tree grows here: palms on sand, jungle trees on the new grass."""
-    pick = (grid_x * 7349 + grid_y * 9151 + grid_x * grid_y) % 3
+    pick = grid_x * 7349 + grid_y * 9151 + grid_x * grid_y
     if family == "sand":
-        return f"palm_{pick}"
+        return f"palm_{pick % 3}"
     if family is not None:
-        return f"jungle_{pick}"
+        return f"jungle_{(pick >> 1) % JUNGLE_KINDS}"
     return None
+
+
+def fall_angle(progress):
+    """Degrees a felled tree has tipped: slowly at first, then with a thud."""
+    if progress < 0.62:
+        return 88.0 * (progress / 0.62) ** 2.6
+    bounce = (progress - 0.62) / 0.2
+    if bounce < 1:
+        return 88.0 - 5.0 * math.sin(bounce * math.pi) * (1 - bounce * 0.4)
+    return 88.0
 
 
 class Tree:
@@ -52,21 +66,10 @@ class Tree:
             self.image,
             TREE_PREVIEW_SIZE,
         )
-        # Pre-render both fall directions so the final hit can use a smooth,
-        # consistent animation without rotating a large sprite every frame.
-        self.fall_frames = {}
-        for direction in (-1, 1):
-            frames = []
-            for frame in range(TREE_FALL_FRAME_COUNT):
-                progress = frame / (TREE_FALL_FRAME_COUNT - 1)
-                eased = 1.0 - (1.0 - progress) ** 2
-                angle = direction * 88.0 * eased
-                frames.append(pygame.transform.rotate(self.image, angle))
-            self.fall_frames[direction] = frames
-
         # Pictures and fall frames of the other kinds, loaded when first seen.
         self._variant_images = {}
         self._variant_falls = {}
+        self._sway = Swayer()
 
         # Shake state, shared by every tree drawn from this sprite. Kept in
         # sync under several names so callers/tests using any of them work.
@@ -202,59 +205,52 @@ class Tree:
             self._variant_images[variant] = (image, art.get_height() - anchor_y)
         return self._variant_images[variant][0]
 
-    def _draw_rect(self, image, ground_position, variant=None):
-        rect = image.get_rect(midbottom=ground_position)
-        rect.x += self.shake_offset
-        if variant is not None:
-            rect.y += self._variant_images[variant][1]
-        return rect
-
-    def draw(self, surface, ground_position, variant=None):
+    def _foot(self, variant):
+        """Height in the picture at which the trunk meets the ground."""
         image = self.variant_image(variant)
-        surface.blit(image, self._draw_rect(image, ground_position, variant))
+        below = 0 if variant is None else self._variant_images[variant][1]
+        return image.get_height() - below
 
-    def _falling_frames(self, variant, direction):
-        if variant is None:
-            return self.fall_frames[direction]
-        key = (variant, direction)
-        if key not in self._variant_falls:
-            image = self.variant_image(variant)
-            self._variant_falls[key] = [
-                pygame.transform.rotate(
-                    image,
-                    direction
-                    * 88.0
-                    * (1.0 - (1.0 - frame / (TREE_FALL_FRAME_COUNT - 1)) ** 2),
-                )
-                for frame in range(TREE_FALL_FRAME_COUNT)
-            ]
-        return self._variant_falls[key]
+    def draw(self, surface, ground_position, variant=None, wind=None, alpha=255):
+        """Draw the tree; wind is the step of its swing, or None for still air."""
+        image, foot = self.variant_image(variant), self._foot(variant)
+        rect = image.get_rect(midbottom=ground_position)
+        rect.y += image.get_height() - foot
+        if self.shake_offset:
+            # A blow runs up the trunk and shakes the crown; the roots hold.
+            image = self._sway.struck(variant, image, foot, self.shake_offset * 2)
+        elif wind is not None:
+            image = self._sway.windy(variant, image, foot, wind)
+        if alpha < 254.5:
+            image = image.copy()
+            image.set_alpha(round(alpha))
+        surface.blit(image, rect)
 
     def draw_falling(
         self, surface, ground_position, progress, direction=1, variant=None
     ):
-        """Rotate the tree down around its trunk base during its fall."""
+        """Tip the tree over around the foot of its trunk."""
         try:
             progress = max(0.0, min(1.0, float(progress)))
         except (TypeError, ValueError):
             progress = 0.0
         direction = -1 if direction < 0 else 1
-        frames = self._falling_frames(variant, direction)
-        frame_index = min(
-            len(frames) - 1,
-            round(progress * (len(frames) - 1)),
-        )
-        image = frames[frame_index]
-        angle = math.radians(direction * 88.0 * (1.0 - (1.0 - progress) ** 2))
-        pivot_dx = (self.variant_image(variant).get_height() / 2.0) * math.sin(angle)
-        pivot_dy = (self.variant_image(variant).get_height() / 2.0) * math.cos(angle)
-        rect = image.get_rect(
+        frame = round(progress * (TREE_FALL_FRAME_COUNT - 1))
+        angle = direction * fall_angle(frame / (TREE_FALL_FRAME_COUNT - 1))
+        image, foot = self.variant_image(variant), self._foot(variant)
+        key = variant, direction, frame
+        if key not in self._variant_falls:
+            self._variant_falls[key] = pygame.transform.rotozoom(image, angle, 1.0)
+        turned = self._variant_falls[key]
+        # Where the foot has gone, seen from the middle of the picture.
+        down, turn = foot - image.get_height() / 2, math.radians(angle)
+        rect = turned.get_rect(
             center=(
-                round(ground_position[0] - pivot_dx),
-                round(ground_position[1] - pivot_dy),
+                round(ground_position[0] - down * math.sin(turn)),
+                round(ground_position[1] - down * math.cos(turn)),
             )
         )
-        if progress > 0.82:
-            image = image.copy()
-            image.set_alpha(round(255 * (1.0 - progress) / 0.18))
-        surface.blit(image, rect)
+        if progress > 0.86:
+            turned = turned.copy()
+            turned.set_alpha(round(255 * (1.0 - progress) / 0.14))
+        surface.blit(turned, rect)

@@ -72,7 +72,9 @@ AXE_ICON_PATH = Path(__file__).resolve().parents[2] / "assets/HUD/axe.png"
 PICKAXE_ICON_PATH = Path(__file__).resolve().parents[2] / "assets/HUD/pickaxe.png"
 WATERED_CAN_ICON_PATH = Path(__file__).resolve().parents[2] / "assets/HUD/watered can.png"
 EMPTY_CAN_ICON_PATH = Path(__file__).resolve().parents[2] / "assets/HUD/watering can.png"
-CABBAGE_SEED_ICON_PATH = HUD_DIR / "cabbage.png"
+CABBAGE_SEED_ICON_PATH = (
+    Path(__file__).resolve().parents[2] / "assets/items/cabbage_seeds.png"
+)
 DATE_IMAGE_PATH = ART_DIR / "date.png"
 DATE_PANEL_PATH = DATE_IMAGE_PATH
 DATE_HUD_PATH = DATE_IMAGE_PATH

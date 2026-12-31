@@ -1,12 +1,17 @@
 """Everything that can be grown, made, bought and sold.
 
-To add a fruit, add a line to FRUITS and a picture recipe for it in
-tools/gothic/fruits.py. Prices are in gold.
+To add a fruit, add a line to FRUITS, a small picture for it in
+tools/gothic/fruits.py, and the plant it grows on in tools/gothic/crops.py. Prices are in gold.
 """
 
 from dataclasses import dataclass
 
 from obj.items.placeables import PLACE_WORDS, PLACEABLES
+
+
+SEASON_NAMES = ("Spring", "Summer", "Fall", "Winter")
+SEASON_LETTERS = "SUFW"  # sUmmer, since Spring has the S
+ALL_YEAR = SEASON_LETTERS
 
 
 @dataclass(frozen=True)
@@ -20,14 +25,39 @@ class Crop:
     price: int
     harvest: int = 1  # how many are picked at once
     regrows: bool = False  # keeps standing and bears again
+    seasons: str = ALL_YEAR  # first letters of the seasons it grows in
 
     @property
     def seed_name(self):
         return f"{self.name} Seeds"
 
+    def grows_in(self, season):
+        """Whether it lives and bears in a season; out of season it withers."""
+        return SEASON_LETTERS[SEASON_NAMES.index(str(season))] in self.seasons
+
+    @property
+    def season_words(self):
+        if self.seasons == ALL_YEAR:
+            return "all year"
+        names = [name for name in SEASON_NAMES if self.grows_in(name)]
+        return "in " + (" and ".join(names) if len(names) < 3 else f"{', '.join(names[:-1])} and {names[-1]}")
+
+
+# When each crop grows and bears, close to its real season in the Philippines.
+# Those not listed grow all year.
+SEASONS = {
+    "spinach": "SFW", "cabbage": "SFW",
+    "atis": "UF", "abukado": "UF", "balimbing": "FW", "batwan": "UF", "caimito": "WS",
+    "chico": "WS", "dalandan": "FW", "dalanghita": "FW", "dayap": "UF", "duhat": "SU",
+    "durian": "UF", "guyabano": "UF", "kamias": "SU", "kasoy": "WS", "langka": "SU",
+    "lanzones": "F", "mabolo": "UF", "makopa": "SU", "mangga": "SU", "mangosteen": "UF",
+    "melon": "SU", "pakwan": "WS", "pili": "UF", "pinya": "SU", "rambutan": "UF",
+    "sampalok": "WS", "santol": "UF", "suha": "FW", "tiesa": "FW", "ubas": "WS",
+}
+
 
 def _tree(key, name, english, pace, seed, price, harvest=2, habit="tree"):
-    return Crop(key, name, english, habit, pace, seed, price, harvest, True)
+    return Crop(key, name, english, habit, pace, seed, price, harvest, True, SEASONS.get(key, ALL_YEAR))
 
 
 FRUITS = (
@@ -54,11 +84,11 @@ FRUITS = (
     _tree("makopa", "Makopa", "Wax apple", 1.1, 45, 11, 3),
     _tree("mangga", "Mangga", "Mango", 1.7, 100, 38),
     _tree("mangosteen", "Mangosteen", "Mangosteen", 2.0, 120, 48),
-    Crop("melon", "Melon", "Cantaloupe", "vine", 1.2, 25, 52),
-    Crop("pakwan", "Pakwan", "Watermelon", "vine", 1.4, 30, 68),
+    Crop("melon", "Melon", "Cantaloupe", "vine", 1.2, 25, 52, seasons=SEASONS["melon"]),
+    Crop("pakwan", "Pakwan", "Watermelon", "vine", 1.4, 30, 68, seasons=SEASONS["pakwan"]),
     _tree("papaya", "Papaya", "Papaya", 1.3, 55, 22, 2, "palm"),
     _tree("pili", "Pili", "Pili nut", 1.7, 80, 21, 3),
-    Crop("pinya", "Pinya", "Pineapple", "ground", 1.5, 35, 74),
+    Crop("pinya", "Pinya", "Pineapple", "ground", 1.5, 35, 74, seasons=SEASONS["pinya"]),
     _tree("rambutan", "Rambutan", "Rambutan", 1.7, 90, 23, 3),
     _tree("saging", "Saging", "Banana", 1.2, 55, 10, 5, "palm"),
     _tree("sampalok", "Sampalok", "Tamarind", 1.4, 55, 13, 3),
@@ -68,8 +98,8 @@ FRUITS = (
     _tree("ubas", "Ubas", "Grapes", 1.2, 65, 13, 4, "vine"),
 )
 VEGETABLES = (
-    Crop("spinach", "Spinach", "Spinach", "leaf", 1.0, 8, 18),
-    Crop("cabbage", "Cabbage", "Cabbage", "leaf", 1.0, 10, 24),
+    Crop("spinach", "Spinach", "Spinach", "leaf", 1.0, 8, 18, seasons=SEASONS["spinach"]),
+    Crop("cabbage", "Cabbage", "Cabbage", "leaf", 1.0, 10, 24, seasons=SEASONS["cabbage"]),
 )
 CROPS = {crop.key: crop for crop in VEGETABLES + FRUITS}
 FRUIT_KEYS = frozenset(crop.key for crop in FRUITS)
@@ -90,13 +120,13 @@ for _crop in FRUITS:
     _again = " Bears fruit again and again." if _crop.regrows else ""
     _item(_crop.name, f"{_crop.english}. Eat it, sell it, or cook with it.", 0, _crop.price,
           f"{ICONS}/{_crop.key}.png", "produce", health=8, mana=4)
-    _item(_crop.seed_name, f"{_crop.english}. Plant in tilled soil and water it.{_again}",
+    _item(_crop.seed_name, f"{_crop.english}. Grows {_crop.season_words}.{_again}",
           _crop.seed_price, _crop.seed_price // 3, f"{ICONS}/{_crop.key}_seeds.png", "seeds")
-_item("Spinach", "Fresh spinach from your garden.", 0, 18, "assets/HUD/spinach.png", "produce")
-_item("Cabbage", "Fresh cabbage from your garden.", 0, 24,
-      "assets/tiles/settlement/cabbage.png", "produce")
-_item("Spinach Seeds", "Plant them in tilled soil.", 8, 2, "assets/HUD/spinach_seed.png", "seeds")
-_item("Cabbage Seeds", "Plant them in tilled soil.", 10, 3, "assets/HUD/cabbage.png", "seeds")
+for _crop in VEGETABLES:
+    _item(_crop.name, f"Fresh {_crop.key} from your garden.", 0, _crop.price,
+          f"{ICONS}/{_crop.key}.png", "produce")
+    _item(_crop.seed_name, f"Plant in tilled soil. Grows {_crop.season_words}.", _crop.seed_price,
+          3 if _crop.key == "cabbage" else 2, f"{ICONS}/{_crop.key}_seeds.png", "seeds")
 
 # Materials
 _item("Logs", "Rough logs from a felled tree.", 30, 5, "assets/HUD/logs.png", "materials")
@@ -233,7 +263,7 @@ class Shop:
     name: str
     trade: str
     keeper: str
-    look: str  # the villager picture the keeper uses
+    look: str  # assets/char/npc/keeper_<look>.png
     welcome: str
     stock: tuple
     buys: tuple  # groups of goods the keeper takes
@@ -242,23 +272,23 @@ class Shop:
 SHOPS = {
     shop.key: shop
     for shop in (
-        Shop("seeds", "Binhi", "Seeds & Fruit", "Aling Sinta", "planter",
+        Shop("seeds", "Binhi", "Seeds & Fruit", "Aling Sinta", "sinta",
              "Every seed on the island, and I buy what grows from them.",
              tuple(crop.seed_name for crop in VEGETABLES + FRUITS), ("produce", "seeds")),
-        Shop("general", "Tindahan", "General Store", "Mang Ador", "merchant",
+        Shop("general", "Tindahan", "General Store", "Mang Ador", "ador",
              "Buying, selling, anything at all.",
              ("Hoe", "Axe", "Pickaxe", "Watering Can", "Logs", "Stone", "Sapling", "Planks",
               "Compost", "Healing Potion", "Mana Potion"),
              ("produce", "seeds", "materials", "goods", "potions")),
-        Shop("smith", "Panday", "Blacksmith", "Panday Bakal", "guard",
+        Shop("smith", "Panday", "Blacksmith", "Panday Bakal", "bakal",
              "Bring me stone and I will show you iron.",
              ("Iron Ingot", "Stone", "Axe", "Pickaxe", "Hoe"), ("materials", "goods")),
-        Shop("healer", "Albularyo", "Potions & Herbs", "Apo Ilaya", "elder",
+        Shop("healer", "Albularyo", "Potions & Herbs", "Apo Ilaya", "ilaya",
              "Something for the body, or for the spirit?",
              ("Healing Potion", "Mana Potion", "Greater Healing Potion", "Greater Mana Potion",
               "Spinach Seeds", "Sapling"),
              ("potions", "produce")),
-        Shop("carpenter", "Karpintero", "Woodwork", "Mang Isko", "woodcutter",
+        Shop("carpenter", "Karpintero", "Woodwork", "Mang Isko", "isko",
              "Good wood, straight cuts. The saw bench is yours to use.",
              ("Logs", "Planks", "Sapling"), ("materials", "goods")),
     )

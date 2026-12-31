@@ -5,6 +5,7 @@ from pathlib import Path
 import pygame
 
 from obj.fence.fence import make_preview_surface
+from obj.scenery.scenery import HOUSE_ANCHORS, load_world_art
 
 
 HOUSE_ASSET = "assets/village_obj/proper_house.png"
@@ -106,6 +107,22 @@ HOUSE_VARIANTS = {
 }
 
 
+# These stand in the light of the rest of the world and come in several looks, so
+# that no two neighbors are quite the same. tools/gothic draws them.
+HUT_LOOKS = tuple(sorted(name for name in HOUSE_ANCHORS if name.startswith("kubo_")))
+HUTS = frozenset(("kubo", "closed_kubo", "house", "closed_house"))
+
+
+def house_look(variant, tile=None):
+    """The picture for a house on a tile, or None for the older drawings."""
+    if variant == "player_house":
+        return variant
+    if variant not in HUTS:
+        return None
+    x, y = tile or (0, 0)
+    return HUT_LOOKS[(x * 7 + y * 13 + x * y) % len(HUT_LOOKS)]
+
+
 def load_sheet(image_path):
     sheet = pygame.image.load(str(image_path))
     if pygame.display.get_surface() is not None:
@@ -181,28 +198,15 @@ class House:
     def __init__(self, variant="house"):
         self.default_variant = variant
         self.images = {}
+        self._looks = {}
         self.preview_images = {}
         for name, spec in HOUSE_VARIANTS.items():
-            image_path = Path(__file__).resolve().parents[2] / spec["asset"]
-            sheet = load_sheet(image_path)
-            if name == "player_house":
-                # player_house.png is wider than the house render box.
-                # Scale to fit within render_size preserving aspect
-                # ratio so it isn't warped, and align to the bottom so it
-                # sits on the ground like the other houses.
-                src_w, src_h = sheet.get_size()
-                tgt_w, tgt_h = spec["render_size"]
-                scale = min(tgt_w / src_w, tgt_h / src_h)
-                new_w = max(1, round(src_w * scale))
-                new_h = max(1, round(src_h * scale))
-                fitted = pygame.transform.scale(sheet, (new_w, new_h))
-                canvas = pygame.Surface(spec["render_size"], pygame.SRCALPHA)
-                canvas.blit(fitted, ((tgt_w - new_w) // 2, tgt_h - new_h))
-                scaled = canvas
+            look = house_look(name)
+            if look is not None:
+                scaled = self.look_image(look)
             else:
-                # Use scale (nearest-neighbor) not smoothscale so pixel-art
-                # edges stay crisp instead of blurring/splitting.
-                scaled = pygame.transform.scale(sheet, spec["render_size"])
+                sheet = load_sheet(Path(__file__).resolve().parents[2] / spec["asset"])
+                scaled = pygame.transform.smoothscale(sheet, spec["render_size"])
             self.images[name] = scaled
             self.preview_images[name] = make_preview_surface(
                 scaled,
@@ -210,6 +214,24 @@ class House:
             )
         self.image = self.images[variant]
         self.preview_image = self.preview_images[variant]
+
+    def look_image(self, look):
+        if look not in self._looks:
+            self._looks[look] = load_world_art(f"{look}.png")
+        return self._looks[look]
+
+    def lit_image(self, variant, tile=None):
+        """The house a little brighter, for when the mouse is on it."""
+        key = "lit", variant, house_look(variant, tile)
+        if key not in self._looks:
+            image = self.image_for(variant, tile).copy()
+            image.fill((24, 19, 9, 0), special_flags=pygame.BLEND_RGBA_ADD)
+            self._looks[key] = image
+        return self._looks[key]
+
+    def image_for(self, variant, tile=None):
+        look = house_look(variant, tile)
+        return self.images[variant] if look is None else self.look_image(look)
 
     def ground_anchor(self, ground_position, variant=None):
         """Front corner of the footprint, where the walls meet the ground."""
@@ -223,19 +245,24 @@ class House:
             + (width + height - 1) * HOUSE_HALF_TILE_HEIGHT,
         )
 
-    def get_rect(self, ground_position, variant=None):
+    def get_rect(self, ground_position, variant=None, tile=None):
         name = variant or self.default_variant
-        image = self.images[name]
-        anchor_x, anchor_y = self.ground_anchor(ground_position, variant=name)
-        return image.get_rect(midbottom=(anchor_x, anchor_y))
+        image = self.image_for(name, tile)
+        look = house_look(name, tile)
+        if look is not None:
+            x, y = HOUSE_ANCHORS[look]
+            return image.get_rect(
+                topleft=(round(ground_position[0]) - x, round(ground_position[1]) - y)
+            )
+        return image.get_rect(midbottom=self.ground_anchor(ground_position, name))
 
-    def draw(self, surface, ground_position, variant=None, alpha=255):
+    def draw(self, surface, ground_position, variant=None, alpha=255, tile=None, lit=False):
         name = variant or self.default_variant
         alpha = max(0, min(255, round(alpha)))
         if alpha <= 0:
             return
-        image = self.images[name]
+        image = (self.lit_image if lit else self.image_for)(name, tile)
         if alpha < 255:
             image = image.copy()
             image.set_alpha(alpha)
-        surface.blit(image, self.get_rect(ground_position, variant=name))
+        surface.blit(image, self.get_rect(ground_position, name, tile))

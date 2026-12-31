@@ -28,7 +28,7 @@ CHEST_LOOT = (
         "name": "Spinach Seeds",
         "count": 5,
         "description": "Plant them in tilled soil.",
-        "icon": "assets/HUD/spinach_seed.png",
+        "icon": "assets/items/spinach_seeds.png",
     },
     {
         "name": "Watering Can",

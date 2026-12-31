@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pygame
 
+from obj.scenery.scenery import BOULDER_ANCHORS, load_world_art
+
 
 ROCK_OBJECT = "rock"
 SMALL_ROCK_OBJECT = "small_rock"
@@ -15,6 +17,12 @@ ROCK_RENDER_SIZE = (110, 96)
 ROCK_PREVIEW_SIZE = (38, 34)
 SMALL_ROCK_RENDER_SIZE = (54, 45)
 SMALL_ROCK_PREVIEW_SIZE = (32, 27)
+
+
+def boulder_look(grid_x, grid_y):
+    """Which of the small boulders lies on a tile."""
+    names = sorted(BOULDER_ANCHORS)
+    return names[(grid_x * 5 + grid_y * 3 + grid_x * grid_y) % len(names)]
 
 
 def rock_collision_tiles(grid_x, grid_y, rock_object=ROCK_OBJECT):
@@ -35,6 +43,7 @@ class Rock:
     """A blocking boulder that can be placed in the world editor."""
 
     def __init__(self):
+        self._boulders = {}
         source = pygame.image.load(str(ROCK_IMAGE_PATH))
         if pygame.display.get_surface() is not None:
             source = source.convert_alpha()
@@ -67,6 +76,16 @@ class Rock:
             anchor = (ground_position[0], ground_position[1] + 12)
         return image.get_rect(midbottom=anchor)
 
-    def draw(self, surface, ground_position, variant=ROCK_OBJECT):
+    def draw(self, surface, ground_position, variant=ROCK_OBJECT, tile=None):
+        if variant == SMALL_ROCK_OBJECT:
+            name = boulder_look(*(tile or (0, 0)))
+            if name not in self._boulders:
+                self._boulders[name] = load_world_art(f"{name}.png")
+            x, y = BOULDER_ANCHORS[name]
+            surface.blit(
+                self._boulders[name],
+                (round(ground_position[0]) - x, round(ground_position[1]) - y),
+            )
+            return
         image = self.small_image if variant == SMALL_ROCK_OBJECT else self.image
         surface.blit(image, self.get_rect(ground_position, variant))

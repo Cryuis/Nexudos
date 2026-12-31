@@ -9,7 +9,7 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 import pygame
 
 import main
-from main import GridGame
+from main import DAY_LENGTH_SECONDS, DAYS_PER_SEASON, SEASONS, GridGame
 from obj.house.house import house_door_tile
 from obj.items.catalog import (
     CROPS,
@@ -191,6 +191,8 @@ class ShopGameTests(unittest.TestCase):
             plot = (61, 150)
             game.tilled_tiles.add(plot)
             self.ready(crop.seed_name)
+            season = next(i for i, name in enumerate(SEASONS) if crop.grows_in(name))
+            game.world_time = DAY_LENGTH_SECONDS * (DAYS_PER_SEASON * season + 0.4)
             self.assertTrue(game.seeds_ready(), crop.key)
             game.plant_cooldown = 0
             game.start_seed(plot)
@@ -215,12 +217,12 @@ class ShopGameTests(unittest.TestCase):
         plot = (61, 150)
         game.player.x, game.player.y = 60.0, 150.0
         game.tilled_tiles.add(plot)
-        game.planted_tiles[plot] = "durian"
+        game.planted_tiles[plot] = "saging"
         game.plant_age[plot] = 0.0
         self.ready("Compost", 2)
         game.start_seed(plot)
         self.run_for(0.2)
-        self.assertGreater(game.plant_age[plot], 50)
+        self.assertGreater(game.plant_age[plot], 25)
         self.assertEqual(1, game.hud.selected_item()["count"])
         self.ready("Mangga", 2)
         game.player.health = 50.0

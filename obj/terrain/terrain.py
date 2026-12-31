@@ -10,13 +10,16 @@ import math
 
 import pygame
 
-from obj.house.house import HOUSE_VARIANTS
+from obj.house.house import HOUSE_VARIANTS, house_look
+from obj.rock.rock import SMALL_ROCK_OBJECT, boulder_look
 from obj.scenery.scenery import (
     CROP_VARIANTS,
     SCENERY_VARIANTS,
+    SHADOW_ANCHORS,
     Scenery,
     load_world_art,
 )
+from obj.tree.tree import tree_variant
 from world_editor.world_data import (
     GRID_HEIGHT,
     GRID_WIDTH,
@@ -32,6 +35,7 @@ from world_editor.world_data import (
 
 CHUNK_SIZE = 512
 MAX_CHUNKS = 110
+SHADOW_REACH = (310, 210)  # no shadow falls farther than this from its tile
 VOID_COLOR = "#080707"
 EMPTY_TILE_COLOR = "#0d0c0b"
 # Higher ground spills over the edges of lower ground.
@@ -192,6 +196,7 @@ class GroundPainter:
             for side in range(4)
         ]
         self._spill_cache = {}
+        self._shadows = {}
         # Stains and worn patches on the scale of the land. The picture repeats
         # without a seam and is exactly as large as a chunk.
         self._mottling = load_world_art("mottling.png").convert()
@@ -208,7 +213,7 @@ class GroundPainter:
     def forget_tile(self, grid_x, grid_y):
         """Repaint the chunks around a tile that was edited."""
         center_x, center_y = tile_center(grid_x, grid_y)
-        near = pygame.Rect(0, 0, 160, 120)
+        near = pygame.Rect(0, 0, 2 * SHADOW_REACH[0], 2 * SHADOW_REACH[1])
         near.center = (center_x, center_y)
         for key in list(self.chunks):
             area = pygame.Rect(
@@ -262,6 +267,18 @@ class GroundPainter:
         self.chunks.move_to_end(key)
         return chunk
 
+    def shows_water(self, x, y):
+        """Whether water, and not the ragged bank over it, is seen at a place."""
+        if self.world is None:
+            return True
+        wet = 0
+        for step_x, step_y in ((0, 0), (-6, 0), (6, 0), (0, -3), (0, 3)):
+            at_x, at_y = round(x) + step_x, round(y) + step_y
+            chunk = self._chunk(at_x // CHUNK_SIZE, at_y // CHUNK_SIZE, 0)
+            red, _green, blue, _ = chunk.get_at((at_x % CHUNK_SIZE, at_y % CHUNK_SIZE))
+            wet += blue > red
+        return wet >= 3
+
     def _ground(self, grid_x, grid_y):
         # Beyond the edge the last tile carries on, so the world has no rim.
         row = self.world["tiles"][max(0, min(GRID_HEIGHT - 1, grid_y))]
@@ -277,6 +294,36 @@ class GroundPainter:
             )
             self._spill_cache[key] = image
         return self._spill_cache[key]
+
+    def _paint_shadows(self, chunk, left, top):
+        """Lay down the shadows and trodden earth of everything that stands here."""
+        dark = pygame.Surface(chunk.get_size(), pygame.SRCALPHA)
+        area = pygame.Rect(left, top, CHUNK_SIZE, CHUNK_SIZE)
+        for grid_x, grid_y in tiles_in_rect(
+            area.inflate(2 * SHADOW_REACH[0], 2 * SHADOW_REACH[1])
+        ):
+            tile = self.world["tiles"][grid_y][grid_x]
+            name, target, how = None, dark, pygame.BLEND_RGBA_MAX
+            if tile["tree"]:
+                name = tree_variant(grid_x, grid_y, ground_family(tile["ground"]))
+            elif tile["object"] == SMALL_ROCK_OBJECT:
+                name = boulder_look(grid_x, grid_y)
+            elif tile["object"] in HOUSE_VARIANTS:
+                name = house_look(tile["object"], (grid_x, grid_y))
+                target, how = chunk, 0
+            if name not in SHADOW_ANCHORS:
+                continue
+            if name not in self._shadows:
+                self._shadows[name] = load_world_art(f"{name}_ground.png")
+            x, y = tile_center(grid_x, grid_y)
+            anchor_x, anchor_y = SHADOW_ANCHORS[name]
+            target.blit(
+                self._shadows[name],
+                (x - left - anchor_x, y - top - anchor_y),
+                special_flags=how,
+            )
+        # Shadows that overlap are no darker than one, as under a real forest.
+        chunk.blit(dark, (0, 0))
 
     def _paint(self, column, row, frame):
         left, top = column * CHUNK_SIZE, row * CHUNK_SIZE
@@ -338,6 +385,7 @@ class GroundPainter:
                     chunk.blit(
                         image, image.get_rect(center=(center_x - left, center_y - top))
                     )
+        self._paint_shadows(chunk, left, top)
         # Crops are taller than a tile, so they go on after all the soil.
         for grid_x, grid_y in tiles_in_rect(area.inflate(40, 60)):
             crop = self.world["tiles"][grid_y][grid_x].get("object")

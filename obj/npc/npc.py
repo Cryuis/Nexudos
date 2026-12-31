@@ -1,8 +1,8 @@
 """A villager who walks about by day, talks, and goes home at night.
 
 Who the villagers are is listed in villagers.py. Their pictures are made by
-tools/gothic/villagers.py: 8 walking frames across and 8 facings down, in the
-order front, front-right, right, back-right, back, back-left, left, front-left.
+tools/gothic/villagers.py: 8 walking and 4 standing frames across and 8 facings
+down, in the order front, front-right, right, back-right, back, back-left, left, front-left.
 """
 
 import math
@@ -16,9 +16,11 @@ from obj.npc.villagers import VILLAGERS, greeting
 
 NPC_IMAGE_FOLDER = Path(__file__).resolve().parents[2] / "assets/char/npc"
 NPC_FRAME_COUNT = 8
+NPC_IDLE_FRAME_COUNT = 4  # one breath, after the walking frames
+NPC_IDLE_FRAME_SECONDS = 0.75
 NPC_FRAME_DURATION = 1.0 / 8.0
 # Rows of the picture below the soles, where the shadow lies.
-NPC_FEET_MARGIN = 6
+NPC_FEET_MARGIN = 10
 NPC_DIRECTION_COUNT = 8
 NPC_DIRECTIONS = ("east", "northeast", "north", "northwest",
                   "west", "southwest", "south", "southeast")
@@ -32,10 +34,8 @@ NPC_WALK_SPEED = 50.0
 # advances by how far the NPC has actually moved on screen (not by a timer), so
 # the feet stay in sync with the ground. One full 8-frame step cycle covers this
 # many screen pixels. Lower = quicker steps; raise it to lengthen the stride.
-# Match the player's walk-cycle timing (0.52s per cycle) so the legs don't
-# spin faster than the body moves forward (which looks like moonwalking).
-# 0.52s * 50 speed ≈ 26px per cycle.
-NPC_WALK_CYCLE_DISTANCE = 26.0
+# This is how far their drawn feet really travel, so they do not slide.
+NPC_WALK_CYCLE_DISTANCE = 40.0
 NPC_FRAME_DISTANCE = NPC_WALK_CYCLE_DISTANCE / NPC_FRAME_COUNT
 # Screen projection for one grid tile (HALF_TILE_WIDTH, HALF_TILE_HEIGHT), the
 # same isometric projection the player uses to measure movement distance.
@@ -74,7 +74,13 @@ class NPC:
     def __init__(self, start_x, start_y, villager=VILLAGERS[0]):
         self.villager = villager
         self.name = villager.name
-        self.direction_frames = self._load_frames(villager.look)
+        self.direction_frames, self.idle_frames = self._load_frames(villager.look)
+        self.idle_time = random.uniform(0.0, 3.0)
+        # How tall the figure is, with whatever is on the head but not a spear.
+        front = self.idle_frames[0][0]
+        width, height = front.get_size()
+        middle = front.subsurface((width // 2 - 6, 0, 12, height))
+        self.tall = height - NPC_FEET_MARGIN - middle.get_bounding_rect(min_alpha=200).top
         self.speech = None
         self.speech_remaining = 0.0
         self.waiting = 0.0
@@ -117,7 +123,7 @@ class NPC:
         self.idle_timer = 0.0
         self._last_direction_index = self.direction_index
 
-        self.image = self.direction_frames[self.direction_index][0]
+        self.image = self.idle_frames[self.direction_row][0]
         self.x = float(start_x)
         self.y = float(start_y)
         self.home_tile = (round(start_x), round(start_y))
@@ -137,15 +143,19 @@ class NPC:
         sheet = pygame.image.load(str(NPC_IMAGE_FOLDER / f"villager_{look}.png"))
         if pygame.display.get_surface() is not None:
             sheet = sheet.convert_alpha()
-        width = sheet.get_width() // NPC_FRAME_COUNT
+        width = sheet.get_width() // (NPC_FRAME_COUNT + NPC_IDLE_FRAME_COUNT)
         height = sheet.get_height() // NPC_DIRECTION_COUNT
-        return [
+        rows = [
             [
                 sheet.subsurface((frame * width, row * height, width, height))
-                for frame in range(NPC_FRAME_COUNT)
+                for frame in range(NPC_FRAME_COUNT + NPC_IDLE_FRAME_COUNT)
             ]
             for row in range(NPC_DIRECTION_COUNT)
         ]
+        return (
+            [row[:NPC_FRAME_COUNT] for row in rows],
+            [row[NPC_FRAME_COUNT:] for row in rows],
+        )
 
     # ------------------------------------------------------------------
     # Talking
@@ -403,6 +413,7 @@ class NPC:
             if (
                 game.is_inside_grid(x, y)
                 and not game.is_blocked(x, y)
+                and not game.water_depth_at((x, y))
                 and not self._is_on_a_doorstep(game, x, y)
                 and not self._is_too_close_to_player(game, x, y)
             ):
@@ -491,8 +502,7 @@ class NPC:
             # display the current frame for the current facing.
             self.image = frames[self.frame_index % len(frames)]
         else:
-            # Standing still: hold the first frame of the facing row (clean
-            # idle stand) instead of freezing mid-walk-cycle. Reset the walk
+            # Standing still: breathe quietly. Reset the walk
             # distance so the next walk starts fresh from frame 0 (the player
             # does the same in its stop()).
             self.animation_timer = 0.0
@@ -502,8 +512,11 @@ class NPC:
             self.frame_index = 0
             self.animation_frame = 0
             self.current_frame = 0
-            self.idle_frame = 0
-            self.image = frames[0]
+            self.idle_time += delta_seconds
+            self.idle_frame = (
+                int(self.idle_time / NPC_IDLE_FRAME_SECONDS) % NPC_IDLE_FRAME_COUNT
+            )
+            self.image = self.idle_frames[row][self.idle_frame]
 
     def update(self, game, delta_seconds):
         if getattr(game, "scene", "outdoor") != "outdoor":
@@ -641,6 +654,12 @@ class NPC:
                 round(ground_position[1]) + NPC_FEET_MARGIN,
             )
         )
+
+    def body_rect(self, ground_position):
+        """The person alone, without a spear or the empty edge of the picture."""
+        rect = pygame.Rect(0, 0, 36, self.tall)
+        rect.midbottom = round(ground_position[0]), round(ground_position[1]) + 2
+        return rect
 
     # Convenience helpers for callers and tests that expect sprite-style access.
     def current_sprite(self):

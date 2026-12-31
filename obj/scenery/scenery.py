@@ -10,11 +10,18 @@ from pathlib import Path
 
 import pygame
 
+from obj.scenery.wind import Swayer
+
 
 WORLD_ART = Path(__file__).resolve().parents[2] / "assets" / "world"
 _CATALOG = json.loads((WORLD_ART / "scenery.json").read_text(encoding="utf-8"))
 SCENERY_VARIANTS = _CATALOG["scenery"]
 TREE_ANCHORS = _CATALOG["trees"]
+HOUSE_ANCHORS = _CATALOG["houses"]
+BOULDER_ANCHORS = _CATALOG["boulders"]
+# What houses, trees and boulders cast on the ground, as NAME_ground.png. It is
+# painted with the ground, so it always lies under everybody's feet.
+SHADOW_ANCHORS = _CATALOG["shadows"]
 # Crops lie flat on the ground: they never block and are painted with the soil.
 CROP_VARIANTS = frozenset(
     name for name, spec in SCENERY_VARIANTS.items() if spec["kind"] == "crop"
@@ -61,6 +68,7 @@ class Scenery:
     def __init__(self):
         self._frames = {}
         self._previews = {}
+        self._sway = Swayer()
 
     def frames(self, variant):
         if variant not in self._frames:
@@ -96,9 +104,12 @@ class Scenery:
             )
         )
 
-    def draw(self, surface, ground_position, variant, alpha=255, time=0.0):
+    def draw(self, surface, ground_position, variant, alpha=255, time=0.0, wind=None):
         frames = self.frames(variant)
         image = frames[int(time / SCENERY_FRAME_SECONDS) % len(frames)]
+        if wind is not None:
+            foot = SCENERY_VARIANTS[variant]["anchor"][1]
+            image = self._sway.windy(variant, image, foot, wind, 0.8)
         if alpha < 254.5:
             image = image.copy()
             image.set_alpha(max(0, round(alpha)))

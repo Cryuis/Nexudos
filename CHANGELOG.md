@@ -2,6 +2,123 @@
 
 All notable changes to this project will be documented here.
 
+**The changes of December 31, 2026, one by one:**
+
+![The changes of December 31, 2026, one by one](./screenshot/whats_new.gif)
+
+| In the picture | Change | Version |
+| --- | --- | --- |
+| 1 | A house and farm of your own | 0.1.78 |
+| 2 | 35 Philippine fruits and five shops | 0.1.79 |
+| 3 | Things to make and set down | 0.1.80 |
+| 4 | A new hero | 0.1.81 |
+| 5 | A new launcher, and the name Nexodus | 0.1.82, 0.1.83 |
+| 6 | New houses, trees, and shadows | 0.1.84 |
+| 7 | Wind in the trees | 0.1.85 |
+| 8 | Easier to enter shops | 0.1.85 |
+| 9 | New villagers | 0.1.86 |
+| 10 | Every plant grows as in real life | 0.1.87 |
+| 11 | Trees no longer cover everything | 0.1.88 |
+| 12 | Walking in water | 0.1.88 |
+| 13 | Trees keep standing after harvest | 0.1.87 |
+| 14 | Fruits have seasons | 0.1.88 |
+
+## [0.1.88] - December 31, 2026
+
+### Added
+
+- **Wading.** The player can walk through rivers and along the shallow shore. He
+  sinks to the shins or knees, walks slower, splashes at every step, and leaves wet
+  footprints when he comes out. Deep sea still stops him, and paths go round by a
+  bridge when that is quicker.
+- Water ripples round rocks, boats, and torches that stand in it.
+- **Fruit seasons.** Most crops grow in one to three seasons, close to their real
+  ones; bayabas, buko, kalamansi, papaya, and saging grow all year. The seed says when.
+- Out of season a fruit tree drops its fruit and stands brown and bare until its
+  season returns. Vegetables, melons, pakwan, and pinya die; click one to clear it.
+- A warning on the last day of a season names what will wither.
+
+### Changed
+
+- **Trees no longer grow into each other** or over houses, cliffs, waterfalls, and
+  walls. Each one has its own room (`tools/big_map/space_out.py`).
+- Watchtowers, signs, and torches moved out from in front of the shops.
+- A tree or bush that covers the player turns see-through.
+- Seeds can only be planted in their season.
+
+## [0.1.87] - December 31, 2026
+
+### Added
+
+- **Every crop grows as it does in life** (`tools/gothic/crops.py`). Mangoes,
+  oranges, and rambutan hang from their trees, langka and kamias sit on the trunk,
+  bananas come in one great bunch, coconuts and papayas grow under the leaves,
+  grapes hang from a bamboo trellis, and melons, pakwan, pinya, cabbage, and spinach
+  grow on the ground.
+- Each crop has its own seedling, young plant, green fruit, and ripe fruit.
+
+### Changed
+
+- Fruit and vegetables are bigger and brighter, in the field and in the pack, and
+  spinach and cabbage have new pictures.
+- A picked tree stays full grown and bears again, instead of shrinking.
+- Fruit trees sway in the wind, and a small golden glint marks a ripe plant.
+
+## [0.1.86] - December 31, 2026
+
+### Changed
+
+- **New villagers**, built like the hero and dressed as the people of the islands
+  were before the galleons came (`tools/gothic/villagers.py`):
+  - Apo Lakan is the datu, with a tall putong, a purple robe, and gold. Dakila and
+    Magat are tattooed warriors in hide armor, with spears, a kalasag shield, and
+    a sword.
+  - Isagani and Banog wear the kangan, and Banog a malong and gold chains. Silong
+    carries fruit on his head. Agos, Luntian, and Tala wear the salakot, and Tala
+    a baro and tapis. Bagani carries firewood and an axe. Matandang Alon has a
+    long white beard.
+- The five shopkeepers have looks of their own.
+- Villagers stand and breathe instead of stopping in the middle of a step, and
+  their feet no longer slide when they walk (`obj/npc/npc.py`).
+
+## [0.1.85] - December 31, 2026
+
+### Added
+
+- **Wind:** trees, palms, bamboo, and banana plants sway, and gusts travel across
+  the island (`obj/scenery/wind.py`).
+- Doors that can be entered have a glowing step in front of them, and a house
+  lights up when the mouse is on it.
+
+### Changed
+
+- **Easier to enter shops and houses:** click anywhere on the house, its name, its
+  sign, or its door to walk in. With the keys, walking into the wall beside a door
+  counts too.
+- Shop names are shown over the roof, so they no longer hide the door.
+- Shops turn see-through when the hero is behind them, like the other houses.
+- A tree bends when it is hit instead of sliding, and a felled tree tips over from
+  its roots, gathers speed, and lands with a small bounce (`obj/tree/tree.py`).
+
+## [0.1.84] - December 31, 2026
+
+### Added
+
+- **New houses:** bahay kubo on stilts, with layered nipa roofs, woven or wooden
+  walls, propped-open windows, and ladders. The town has three kinds, and the
+  hero's house has its own lantern, bench, and flower pot
+  (`tools/big_map/scenery_render.c`, `obj/house/house.py`).
+- New jungle trees in five shapes, and new mossy boulders.
+
+### Changed
+
+- **A sharper picture:** the world is drawn at full detail instead of in large
+  pixels, and the hero is drawn finer (`WORLD_PIXEL_SIZE` in `main.py`). The colors
+  are the same as before.
+- **Shadows on the ground:** houses, trees, and boulders cast real shadows, and
+  houses stand on trodden earth. Shadows lie under people's feet, and go away when
+  a tree is cut or a stone is broken (`obj/terrain/terrain.py`).
+
 ## [0.1.83] - December 31, 2026
 
 ### Changed

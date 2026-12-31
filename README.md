@@ -60,6 +60,9 @@ them on GitHub and publishes them on the repository's Releases page.
   south-west gate. You wake up inside it when the game starts; walk onto the
   doorway to go out. Plow the grass anywhere on the farm: with the hoe in hand,
   every plot that can be tilled is outlined. Fill the watering can at the pond.
+- **Seasons:** Every seed says when it grows. Out of season, fruit trees stand bare
+  until their season returns; other crops die and can be clicked away.
+- **Water:** Rivers and the shallow shore can be waded, slowly. Deep sea cannot.
 - **Fruit:** 35 Philippine fruits grow from seed. Sow in tilled soil, water every
   day, and pick when the golden mark shows. Most keep standing and bear again.
 - **Set things down:** Make fences, walls, torches, tables and more at the

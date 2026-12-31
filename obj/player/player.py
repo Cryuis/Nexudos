@@ -15,6 +15,8 @@ MELEE_DAMAGE = 10
 
 
 class Player:
+    pace = 1.0  # slower while wading
+
     def __init__(self, x, y, tile_width, tile_height):
         self.x = float(x)
         self.y = float(y)
@@ -96,8 +98,8 @@ class Player:
 
         previous_screen_x = (self.x - self.y) * self.half_tile_width
         previous_screen_y = (self.x + self.y) * self.half_tile_height
-        next_elapsed = self.move_elapsed + delta_seconds
-        unused_seconds = max(0.0, next_elapsed - self.move_duration)
+        next_elapsed = self.move_elapsed + delta_seconds * self.pace
+        unused_seconds = max(0.0, next_elapsed - self.move_duration) / self.pace
         self.move_elapsed = min(next_elapsed, self.move_duration)
         progress = self.move_elapsed / self.move_duration
         self.x = self.move_start[0] + (

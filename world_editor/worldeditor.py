@@ -752,7 +752,7 @@ class WorldEditor:
                     ground_position,
                     str(weed_variant(grid_x, grid_y))
                     if world_object == WEED_OBJECT
-                    else "",
+                    else f"{grid_x},{grid_y}",
                 )
             )
 
@@ -762,7 +762,12 @@ class WorldEditor:
             elif drawable_type in SCENERY_VARIANTS:
                 self.scenery.draw(surface, ground_position, drawable_type)
             elif drawable_type in ROCK_OBJECTS:
-                self.rock.draw(surface, ground_position, drawable_type)
+                self.rock.draw(
+                    surface,
+                    ground_position,
+                    drawable_type,
+                    tuple(map(int, kind.split(","))),
+                )
             elif drawable_type == WEED_OBJECT:
                 self.weed.draw(surface, ground_position, int(kind))
             elif drawable_type == "practice_dummy":
@@ -790,6 +795,7 @@ class WorldEditor:
                     surface,
                     ground_position,
                     variant=drawable_type,
+                    tile=tuple(map(int, kind.split(","))),
                 )
             elif drawable_type == PLAYER_TENT_OBJECT:
                 # Draw the hut solid so the palette preview matches the game;

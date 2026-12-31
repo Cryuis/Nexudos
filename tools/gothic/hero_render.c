@@ -1,6 +1,7 @@
 /* Draws one figure made of smoothly joined round cones and ellipsoids.
 
-   stdin:  size count, then per picture: number of parts, then the parts.
+   stdin:  size count, then per picture: 16 materials as red green blue shine,
+   the number of parts, and the parts.
    stdout: size*size*4 floats per picture: red, green, blue, coverage.
    A part is: kind(0 cone, 1 ellipsoid) material blend, then
      cone:      ax ay az ra bx by bz rb 0 0 0 0
@@ -23,12 +24,8 @@ static inline float len(V a) { return sqrtf(dot(a, a)); }
 static inline V norm(V a) { return mul(a, 1 / (len(a) + 1e-9f)); }
 
 typedef struct { int kind, mat; float k, p[12]; } Part;
-enum { SKIN, HAIR, CLOTH, TRIM, LEATHER, SILVER, HOSE, DARK, EDGE, BELT, MATS };
-static const float COLOR[MATS][3] = {
-  {196, 138, 102}, {236, 234, 226}, {46, 46, 54}, {76, 76, 84},
-  {58, 44, 36}, {190, 192, 196}, {40, 38, 42}, {18, 12, 10},
-  {172, 168, 158}, {112, 74, 46}};
-static const float SHINE[MATS] = {.10f, .22f, .16f, .18f, .34f, .9f, .10f, 0, .1f, .3f};
+enum { MATS = 16, MOST = 1200 };  /* their names and colors come from hero.py */
+typedef struct { float r, g, b, shine; } Look;
 
 static float part(const Part *q, V p) {
   const float *a = q->p;
@@ -46,10 +43,11 @@ static float part(const Part *q, V p) {
 }
 
 /* Parts of one material melt into each other; materials meet at an edge. */
-static float map(const Part *q, int n, V p, int *mat) {
+static float map(const Part *q, const int *of, int n, V p, int *mat) {
   float best[MATS];
   for (int m = 0; m < MATS; m++) best[m] = 1e6f;
-  for (int i = 0; i < n; i++) {
+  for (int j = 0; j < n; j++) {
+    int i = of[j];
     float d = part(q + i, p), b = best[q[i].mat], k = q[i].k;
     float h = k > 0 ? fmaxf(k - fabsf(b - d), 0) / k : 0;
     best[q[i].mat] = fminf(b, d) - h * h * k * .25f;
@@ -60,13 +58,35 @@ static float map(const Part *q, int n, V p, int *mat) {
   return best[m];
 }
 
+/* The parts that come near a line, so that a picture may have hundreds. */
+static int along(const Part *q, int n, V from, V way, float room, int *of) {
+  int found = 0;
+  for (int i = 0; i < n; i++) {
+    const float *a = q[i].p;
+    V c = v(a[0], a[1], a[2]); float r = fmaxf(a[3], fmaxf(a[4], a[5]));
+    if (q[i].kind == 0) {
+      V b = v(a[4], a[5], a[6]);
+      r = fmaxf(a[3], a[7]) + len(sub(b, c)) / 2; c = mul(add(b, c), .5f);
+    }
+    V d = sub(c, from);
+    if (len(cross(d, way)) < r + room) of[found++] = i;
+  }
+  return found;
+}
+
 int main(void) {
   int size, count;
   if (scanf("%d %d", &size, &count) != 2) return 1;
   int *n = malloc(count * sizeof *n);
   Part **all = malloc(count * sizeof *all);
+  Look (*looks)[MATS] = malloc(count * sizeof *looks);
   for (int c = 0; c < count; c++) {
+    for (int m = 0; m < MATS; m++) {
+      Look *q = &looks[c][m];
+      if (scanf("%f %f %f %f", &q->r, &q->g, &q->b, &q->shine) != 4) return 1;
+    }
     if (scanf("%d", n + c) != 1) return 1;
+    if (n[c] > MOST) return 1;
     all[c] = malloc(n[c] * sizeof(Part));
     for (int i = 0; i < n[c]; i++) {
       Part *q = all[c] + i;
@@ -86,36 +106,41 @@ int main(void) {
         float unit = 128.f / size;
         float sx = (px + .5f) * unit - 64, sy = 116 - (py + .5f) * unit;
         V o = add(add(v(sx, 0, 0), mul(up, sy)), mul(back, 90));
+        int of[MOST], by[MOST];
+        int seen = along(all[c], n[c], o, back, 6, of);
+        if (!seen) continue;
         float t = 0, d = 1; int m = 0;
         for (int s = 0; s < 90 && t < 190; s++) {
-          d = map(all[c], n[c], sub(o, mul(back, t)), &m);
+          d = map(all[c], of, seen, sub(o, mul(back, t)), &m);
           if (d < .03f) break;
           t += d * .85f;
         }
         if (d >= .1f) continue;
         V p = sub(o, mul(back, t));
         const float e = .08f;
-        #define M(a, b, g) map(all[c], n[c], v(p.x + a, p.y + b, p.z + g), 0)
+        #define M(a, b, g) map(all[c], of, seen, v(p.x + a, p.y + b, p.z + g), 0)
         V nn = norm(v(M(e,0,0)-M(-e,0,0), M(0,e,0)-M(0,-e,0), M(0,0,e)-M(0,0,-e)));
         float shade = 1, far = 1.2f;                 /* soft shadow */
+        int shady = along(all[c], n[c], p, key, 8, by);
         for (int s = 0; s < 26 && far < 50; s++) {
-          float h = map(all[c], n[c], add(add(p, mul(nn, .3f)), mul(key, far)), 0);
+          float h = map(all[c], by, shady, add(add(p, mul(nn, .3f)), mul(key, far)), 0);
           shade = fminf(shade, 7 * h / far);
           if (shade < .02f) { shade = 0; break; }
           far += fmaxf(h, .6f);
         }
         float open = 0;                              /* light in the creases */
         for (int s = 1; s <= 4; s++)
-          open += fmaxf(0, s * 1.5f - map(all[c], n[c], add(p, mul(nn, s * 1.5f)), 0)) / (s * 1.5f);
+          open += fmaxf(0, s * 1.5f - map(all[c], of, seen, add(p, mul(nn, s * 1.5f)), 0)) / (s * 1.5f);
         open = 1 - .22f * open;
         float light = fmaxf(0, dot(nn, key)) * shade;
         float edge = powf(1 - fmaxf(0, dot(nn, back)), 2.2f) * fmaxf(0, dot(nn, rim) * .7f + .3f);
-        float gloss = powf(fmaxf(0, dot(nn, norm(add(key, back)))), 14) * shade * SHINE[m];
+        float gloss = powf(fmaxf(0, dot(nn, norm(add(key, back)))), 14) * shade * looks[c][m].shine;
         float sky = .5f + .5f * nn.z;
         float *q = out + block * c + (size_t)(py * size + px) * 4;
         for (int j = 0; j < 3; j++) {
           float warm = j == 0 ? 1.04f : j == 1 ? 1 : .92f, cool = j == 0 ? .9f : j == 1 ? .97f : 1.08f;
-          q[j] = COLOR[m][j] * open * (.20f + .22f * sky * cool + .92f * light * warm)
+          float base = j == 0 ? looks[c][m].r : j == 1 ? looks[c][m].g : looks[c][m].b;
+          q[j] = base * open * (.20f + .22f * sky * cool + .92f * light * warm)
                + 60 * edge * cool * open + 210 * gloss * warm;
         }
         q[3] = 1;

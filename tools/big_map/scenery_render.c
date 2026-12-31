@@ -30,7 +30,7 @@ static float noise(V p) {
 static float fbm(V p, int n) { float s=0,a=.5; for(int i=0;i<n;i++){ s+=a*noise(p); p=mul(p,2.03f); p.x+=17; a*=.5; } return s; }
 static float ridge(V p, int n) { float s=0,a=.55; for(int i=0;i<n;i++){ float t=1-fabsf(2*noise(p)-1); s+=a*t*t; p=mul(p,2.1f); p.y+=9; a*=.5; } return s; }
 
-enum { ROCK, WOOD, BARK, THATCH, DARK, WATER, RED, CREAM, OCHRE, BLUE, SAIL, STONE, CLAY, GOLD, BAMBOO, ROPE, IRON, EMBER };
+enum { ROCK, WOOD, BARK, THATCH, DARK, WATER, RED, CREAM, OCHRE, BLUE, SAIL, STONE, CLAY, GOLD, BAMBOO, ROPE, IRON, EMBER, NIPA, SAWALI, BLADE, LEAF, MATS };
 static float best; static int bestm;
 #pragma omp threadprivate(best, bestm)
 static void put(float d, int m) { if (d<best) { best=d; bestm=m; } }
@@ -108,6 +108,80 @@ static void build_grid(void) { gorg=-2; gscale=(GN-1)/(N+3);
   for(int j=0;j<GN;j++) for(int i=0;i<GN;i++){ float a=0;int n=0; for(int k=-R;k<=R;k+=3){int q=j+k; if(q>=0&&q<GN){a+=T[q][i];n++;}} GB[j][i]=a/n; } }
 #define HF fminf((p.z-grid(GH,p.x,p.y))*.2f,.14f)
 static int turn;
+/* ---- houses ------------------------------------------------------------ */
+static float hipd;  /* which way the straw runs: 1 on the hipped ends */
+/* A nipa roof: steep sides, hipped ends with a small gable above them, laid in
+   courses. Its ridge runs along y. */
+static float nipa(V p, V c, float hx, float hy, float rise, float gable) {
+  p=sub(p,c); float ax=fabsf(p.x), ay=fabsf(p.y), s=rise/hx, s2=rise*.80f/(hy-gable);
+  float side=rise-ax*s, end=(hy-ay)*s2; if(ay<gable+.02f) end=99;
+  hipd=end<side; float h=fminf(side,end), sl=hipd?s2:s, len_=sqrtf(1+sl*sl);
+  float down=(rise-h)*len_/sl, course=fmodf(down+9,.46f)/.46f;
+  float along=hipd?p.x:p.y; float fr=.05f*noise(v(along*9,down*1.2f,3))+.05f*noise(v(along*23,7,down*2));
+  float top=(p.z-h)/len_-.085f*course-fr*(.4f+course*.6f), d=fmaxf(top,-top-.30f);
+  /* the lowest straw hangs down in a ragged fringe */
+  float low=-.03f-.15f*noise(v(along*8,2,5)); return fmaxf(d,low-p.z)*.62f; }
+static void post(V p, float x, float y, float z0, float z1, float r) { put(cap(p,v(x,y,z0),v(x,y,z1),r),BAMBOO); put(box(p,v(x,y,.07f),v(r*1.7f,r*1.7f,.09f)),STONE); }
+static void tufts(V p, float half, int seed, int count) { /* grass at the foot of the walls */
+  float c=2; for(int i=0;i<count;i++){ float t=hash(i,seed,1)*2-1, o=half+.12f+.35f*hash(i,seed,2); int side=i%4; if(side==0&&fabsf(t*half)<.8f) continue;
+    float x=side==0?o:side==1?t*half:side==2?-o:t*half, y=side==0?t*half:side==1?o:side==2?t*half:-o; V q=sub(p,v(c+x,c+y,0));
+    if(len(q)>.75f){ put(len(q)-.45f,BLADE); continue; }
+    for(int k=0;k<6;k++){ float a=k*1.05f+i, l=.10f+.12f*hash(i,k,seed); put(cap(q,v(.04f*cosf(a),.04f*sinf(a),0),v(l*cosf(a),l*sinf(a),.2f+.2f*hash(k,i,4)),.018f),BLADE);} } }
+/* A window with bars and a shutter propped open. Wall faces +x (dir 0) or +y. */
+static void window_(V p, float face, float at, float z, float w, int dir) { if(dir){float t=p.x;p.x=p.y;p.y=t;} V q=sub(p,v(face,at,z)); if(len(q)>1.6f) return;
+  put(box(q,v(0,0,0),v(.05f,w,.36f)),DARK); for(int k=-1;k<=1;k++) put(cap(q,v(.06f,k*w*.5f,-.36f),v(.06f,k*w*.5f,.36f),.026f),BAMBOO);
+  put(cap(q,v(.06f,-w-.05f,-.39f),v(.06f,w+.05f,-.39f),.05f),BAMBOO); put(cap(q,v(.06f,-w-.05f,.39f),v(.06f,w+.05f,.39f),.05f),BAMBOO);
+  put(cap(q,v(.06f,-w-.03f,-.39f),v(.06f,-w-.03f,.39f),.045f),BAMBOO); put(cap(q,v(.06f,w+.03f,-.39f),v(.06f,w+.03f,.39f),.045f),BAMBOO);
+  { V u=sub(q,v(.08f,0,.40f)); float a=.62f, X=u.x*cosf(a)-u.z*sinf(a), Z=u.x*sinf(a)+u.z*cosf(a); (void)Z; put(box(v(X,u.y,Z),v(.36f,0,0),v(.36f,w+.04f,.03f)),SAWALI); }
+  put(cap(q,v(.07f,w*.7f,-.34f),v(.62f,w*.7f,-.02f),.022f),BAMBOO); }
+static void kubo(V p, int look) {
+  float c=2, w=look==3?2.12f:1.95f, fl=look==3?.62f:look==1?1.15f:.92f, wh=look==1?2.35f:2.45f, top=fl+wh, X=c+w;
+  float near=box(p,v(c,c,3),v(w+1.3f,w+1.3f,3.2f)); if(near>.6f){ put(near-.3f,NIPA); return; }
+  /* raised floor on posts */
+  for(int i=0;i<3;i++) for(int j=0;j<3;j++) if(i!=1||j!=1) post(p,c+(i-1)*w,c+(j-1)*w,0,i==1||j==1?fl+.1f:top+.1f,i==1||j==1?.085f:.105f);
+  put(box(p,v(c,c,fl),v(w+.06f,w+.06f,.07f)),BAMBOO);
+  /* walls: woven bamboo, or boards */
+  { float sh=box(p,v(c,c,fl+wh/2),v(w,w,wh/2)), in=box(p,v(c,c,fl+wh/2),v(w-.1f,w-.1f,wh/2+.2f)); float door=box(p,v(X,c,fl+.98f),v(.4f,.50f,.93f)); put(fmaxf(fmaxf(sh,-in),-door),look==2||look==3?WOOD:SAWALI);
+    put(box(p,v(X-.28f,c,fl+.98f),v(.12f,.52f,.95f)),DARK); }
+  for(int k=0;k<3;k++){ float z=fl+.10f+(wh-.16f)*k/2; for(int s=-1;s<=1;s+=2){ if(k!=1){ put(cap(p,v(X+.03f,c-w,z),v(X+.03f,c+w,z),.055f),BAMBOO); } else put(cap(p,v(X+.03f,c+s*w,z),v(X+.03f,c+s*.55f,z),.045f),BAMBOO); } put(cap(p,v(c-w,c+w+.03f,z),v(c+w,c+w+.03f,z),k==1?.045f:.055f),BAMBOO); }
+  /* door frame, and the door swung in */
+  for(int s=-1;s<=1;s+=2) put(cap(p,v(X+.03f,c+s*.54f,fl),v(X+.03f,c+s*.54f,fl+1.98f),.06f),BARK); put(cap(p,v(X+.03f,c-.6f,fl+1.98f),v(X+.03f,c+.6f,fl+1.98f),.07f),BARK);
+  put(box(p,v(X-.13f,c-.30f,fl+.98f),v(.03f,.22f,.9f)),WOOD);
+  window_(p,X,c+1.24f,fl+1.22f,.36f,0); if(look!=1) window_(p,X,c-1.24f,fl+1.22f,.36f,0);
+  window_(p,c+w,c-(look==2?.0f:.95f),fl+1.22f,look==2?.62f:.44f,1); if(look!=2) window_(p,c+w,c+.95f,fl+1.22f,.44f,1);
+  /* steps */
+  { int n=look==3?2:3; for(int s=-1;s<=1;s+=2) put(cap(p,v(X+.86f,c+s*.42f,.0f),v(X+.02f,c+s*.42f,fl+.02f),.05f),BAMBOO); for(int k=1;k<=n;k++){ float t=(k-.2f)/(n+.4f); put(cap(p,v(X+.86f-.84f*t,c-.48f,fl*t),v(X+.86f-.84f*t,c+.48f,fl*t),.055f),BAMBOO);} }
+  /* gable wall below the roof, and rafters showing under the eaves */
+  { float rise=look==1?3.0f:look==3?2.75f:2.6f, hx=w+.50f, hy=w+.46f, gb=look==2?.65f:look==1?.35f:.95f, z=top-.22f;
+    put(nipa(p,v(c,c,z),hx,hy,rise,gb),NIPA);
+    put(cap(p,v(c,c-gb-.18f,z+rise+.10f),v(c,c+gb+.18f,z+rise+.10f),.13f),NIPA);
+    for(int s=-1;s<=1;s+=2) for(int e=-1;e<=1;e+=2) put(cap(p,v(c-s*.30f,c+e*(gb+.12f),z+rise+.42f),v(c+s*.34f,c+e*(gb+.12f),z+rise-.22f),.045f),BAMBOO);
+    for(int k=-3;k<=3;k++) put(cap(p,v(X-.05f,c+k*.62f,top+.02f),v(X+.55f,c+k*.62f,top-.42f),.035f),BAMBOO); }
+  /* what people keep about the house */
+  if(look==0){ V q=sub(p,v(c+1.3f,X+.38f,0)); float r=len(v(q.x,q.y,0)); put(fmaxf((r-.24f*sqrtf(cl(1-powf((q.z-.32f)/.38f,2),0,1))-.03f)*.6f,fmaxf(q.z-.66f,-q.z)),CLAY); put(fmaxf(fabsf(r-.13f)-.03f,fabsf(q.z-.68f)-.04f),CLAY); }
+  if(look==1){ for(int k=0;k<5;k++) put(cap(p,v(c-1.5f+.0f*k,X+.25f+.16f*(k%3),.10f+.17f*(k/3)),v(c-.3f,X+.25f+.16f*(k%3),.10f+.17f*(k/3)),.085f),BARK); }
+  if(look==2){ for(int k=0;k<2;k++){ V q=sub(p,v(c-1.1f+.7f*k,X+.36f,.25f)); q.z*=.8f; put(len(q)-.27f-.02f*noise(mul(p,8)),SAIL);} }
+  if(look==3){ /* the hero's: a lantern by the door, a flower pot and a bench */
+    put(cap(p,v(X+.03f,c-.72f,fl+1.75f),v(X+.36f,c-.72f,fl+1.78f),.03f),IRON); { V q=sub(p,v(X+.34f,c-.72f,fl+1.5f)); put(len(v(q.x,q.y,q.z*.7f))-.085f,EMBER); put(box(q,v(0,0,.16f),v(.11f,.11f,.025f)),IRON); put(box(q,v(0,0,-.15f),v(.11f,.11f,.025f)),IRON); }
+    put(box(p,v(c+.2f,X+.42f,.42f),v(.7f,.2f,.05f)),WOOD); for(int s=-1;s<=1;s+=2) put(box(p,v(c+.2f+s*.55f,X+.42f,.2f),v(.05f,.15f,.2f)),BARK);
+    V q=sub(p,v(X+.45f,c+1.55f,0)); float r=len(v(q.x,q.y,0)); put(fmaxf(r-(.15f+.13f*cl(q.z/.36f,0,1)),fmaxf(q.z-.36f,-q.z)),CLAY); for(int i=0;i<8;i++){ float a=i*2.4f,o=.06f+.19f*hash(i,3,1),h=.5f+.24f*hash(i,5,2); V e=v(o*cosf(a),o*sinf(a),h); put(cap(q,v(0,0,.34f),e,.02f),BLADE); put(len(sub(q,e))-.075f,i%3?RED:OCHRE);} }
+  tufts(p,w,look+3,34); }
+/* A boulder: a few blocks, each cut by random planes. */
+static float block_(V p, V c, float R, int seed) { p=sub(p,c); float d=-9; for(int i=0;i<13;i++){ float z=1-2*(i+.5f)/13, a=i*2.4f+seed, r=sqrtf(1-z*z); V n=norm(v(r*cosf(a)+.25f*hash(i,seed,1),r*sinf(a)+.25f*hash(i,seed,2),z*.9f)); d=fmaxf(d,dot(p,n)-R*(.72f+.34f*hash(i,seed,3))); } return d; }
+static void boulder(V p, int look) { float o=.05f*(ridge(mul(p,4.2f),3)-.4f);
+  put((block_(p,v(-.06f,-.08f,.26f),look?.52f:.46f,look*7+3)-o)*.7f,ROCK); put((block_(p,v(.34f,.16f,.10f),.26f,look*5+11)-o)*.7f,ROCK); put((block_(p,v(-.12f,.42f,.06f),.17f,look*3+23)-o)*.7f,ROCK); if(look) put((block_(p,v(-.42f,.14f,.12f),.22f,31)-o)*.7f,ROCK);
+  for(int i=0;i<9;i++){ float a=i*.7f+look; V q=sub(p,v(.55f*cosf(a),.55f*sinf(a),0)); for(int k=0;k<4;k++) put(cap(q,v(0,0,0),v(.09f*cosf(k*1.6f+i),.09f*sinf(k*1.6f+i),.13f+.12f*hash(i,k,look)),.016f),BLADE);} }
+/* A broad old tree: roots, forking limbs, and leaves in heavy clumps. */
+static void tree_(V p, int look) {
+  float lean=look==1?-.35f:look==2?.45f:look==3?-.6f:look==4?.25f:.12f, H=look==2?2.4f:look==3?2.6f:look==4?3.5f:2.9f; V a=v(0,0,0), b=v(lean*.5f,-lean*.35f,H*.55f), t=v(lean,-lean*.8f,H);
+  float bark=.035f*ridge(v(p.x*5,p.y*5,p.z*1.1f),2);
+  { float r=.24f+.16f*cl(1-p.z/.8f,0,1)*cl(1-p.z/.8f,0,1); put((cap(p,a,b,r)-bark)*.8f,BARK); put((cap(p,b,t,.19f)-bark)*.8f,BARK); }
+  for(int i=0;i<6;i++){ float q=i*1.05f+look, l=.55f+.3f*hash(i,look,1); put((cap(p,v(.12f*cosf(q),.12f*sinf(q),.3f),v(l*cosf(q),l*sinf(q),-.02f),.085f)-bark)*.8f,BARK); }
+  int n=look==2?9:look==3?8:look==4?13:11; float leafy=1e9f; for(int i=0;i<n;i++){ float q=i*2.4f+look*1.3f, o=i?.55f+.95f*sqrtf((float)i/n):0, z=H+.75f+(i?(.75f-.95f*(float)i/n)+.35f*hash(i,look,7):.95f); V e=v(t.x+o*cosf(q),t.y+o*sinf(q),z);
+    if(i%2) put(cap(p,t,v(mix(t.x,e.x,.8f),mix(t.y,e.y,.8f),e.z-.35f),.07f),BARK);
+    V u=sub(p,e); u.z*=1.35f; leafy=fminf(leafy,len(u)-(.62f+.24f*hash(i,look,9))); }
+  if(leafy<.35f) leafy+=.30f*(fbm(mul(p,3.1f),2)-.38f)+.26f*(noise(mul(p,8.5f))-.42f)+.12f*(noise(mul(p,17))-.5f);
+  put(leafy*.55f,LEAF); }
 static float map(V p) {
   best=1e9; float c=(N-1)/2;
   /* quarter turns, for things the player can place facing any way */
@@ -198,30 +272,37 @@ static float map(V p) {
   case 44: { put(cap(p,v(0,0,.03f),v(0,0,.05f),.24f),IRON); put(cap(p,v(0,0,0),v(0,0,1.75f),.035f),IRON); put(cap(p,v(0,0,1.75f),v(.26f,0,1.78f),.03f),IRON);
     V q=sub(p,v(.26f,0,1.42f)); put(box(q,v(0,0,.2f),v(.12f,.12f,.025f)),IRON); put(box(q,v(0,0,-.2f),v(.13f,.13f,.03f)),IRON); for(int i=0;i<4;i++) put(cap(q,v(i&1?.11f:-.11f,i&2?.11f:-.11f,-.2f),v(i&1?.11f:-.11f,i&2?.11f:-.11f,.2f),.016f),IRON); put(len(v(q.x,q.y,q.z*.6f))-.075f,EMBER); put(cap(q,v(0,0,.2f),v(0,0,.36f),.012f),IRON); } break;
   case 45: { float r=len(v(p.x,p.y,0)); put(fmaxf(r-.3f,fabsf(p.z-.56f)-.04f),WOOD); for(int i=0;i<4;i++){ float sx=i&1?1:-1,sy=i&2?1:-1; put(cap(p,v(sx*.24f,sy*.24f,0),v(sx*.14f,sy*.14f,.54f),.045f),BARK);} put(cap(p,v(-.2f,-.2f,.2f),v(.2f,-.2f,.2f),.025f),BARK); put(cap(p,v(-.2f,.2f,.2f),v(.2f,.2f,.2f),.025f),BARK); } break;
+  case 50: case 51: case 52: case 53: kubo(p,kind-50); break;
+  case 60: case 61: case 62: case 63: case 66: tree_(p,kind==66?4:kind-60); break;
+  case 64: case 65: boulder(p,kind-64); break;
   case 38: { for(int i=0;i<9;i++){ float a=i*.698f; put(len(sub(p,v(.36f*cosf(a),.36f*sinf(a),.08f)))-.13f,ROCK);} for(int i=0;i<5;i++) put(len(sub(p,v(.14f*cosf(i*1.3f),.14f*sinf(i*1.3f),.1f)))-.11f,EMBER);
     { V q=sub(p,v(0,0,.62f)); put(fmaxf(fabsf(len(q)-.34f)-.035f,q.z-.16f),IRON); put(fmaxf(len(v(q.x,q.y,0))-.29f,fabsf(q.z-.1f)-.02f),OCHRE);} for(int i=0;i<3;i++){ float a=i*2.09f+.5f; put(cap(p,v(.46f*cosf(a),.46f*sinf(a),0),v(.03f*cosf(a),.03f*sinf(a),1.5f),.035f),BARK);} put(cap(p,v(0,0,1.45f),v(0,0,.98f),.015f),IRON); } break;
   }
   return best; }
 
 /* Weathered, low-key materials: nothing is brighter than old bone. */
-static const float COL[18][3]={{98,93,84},{80,56,37},{60,45,33},{92,76,50},{8,7,7},{58,80,80},{98,30,22},{136,120,90},{120,82,36},{36,52,60},{124,108,82},{86,86,79},{96,56,39},{150,84,30},{96,82,51},{86,72,48},{70,75,79},{236,120,34}};
+static const float COL[MATS][3]={{98,93,84},{80,56,37},{60,45,33},{92,76,50},{8,7,7},{58,80,80},{98,30,22},{136,120,90},{120,82,36},{36,52,60},{124,108,82},{86,86,79},{96,56,39},{150,84,30},{96,82,51},{86,72,48},{70,75,79},{236,120,34},{112,90,56},{116,92,58},{62,72,32},{58,68,32}};
 int main(int argc, char **argv) {
   kind=atoi(argv[1]); frame=atoi(argv[2]); N=atof(argv[3]); float zmax=atof(argv[4]); int SS=3; float side=atof(argv[6]); if(argc>7) turn=atoi(argv[7]);
   /* canvas around the footprint, in game pixels */
   int left=(int)(N*25+side), right=left, up=(int)(zmax*30.6f+14), down=(int)((2*N-1)*12+14+side/2);
-  int W=left+right,H=up+down; float *out=calloc(W*H*4,sizeof(float)); 
+  int W=left+right,H=up+down; float *out=calloc(W*H*4,sizeof(float)); int split=argc>8; float *low=split?calloc(W*H*4,sizeof(float)):0; 
   if(kind<=6) build_grid();
   V view=norm(v(1,1,.784f)), L=norm(v(-.25f,.62f,.86f)), L2=norm(v(.8f,.1f,.35f));
   #pragma omp parallel for schedule(dynamic,4)
-  for(int j=0;j<H;j++) for(int i=0;i<W;i++) { float acc[4]={0};
+  for(int j=0;j<H;j++) for(int i=0;i<W;i++) { float acc[4]={0}, gnd[4]={0};
     for(int s=0;s<SS*SS;s++){ float sx=i-left+(s%SS+.5f)/SS, sy=j-up+(s/SS+.5f)/SS;
       float a=sy/12.f,b=sx/25.f; V g=v((a+b)/2,(a-b)/2,0); 
       float t=(zmax+.5f)/view.z; V p=add(g,mul(view,t)); float d=0; int hit=0;
       while(t>0){ p=add(g,mul(view,t)); d=map(p); if(d<(kind<=6?.006f:.012f)){hit=1;break;} t-=fmaxf(d,.008f); }
-      if(!hit){ /* soft shadow on the ground */
+      if(!hit||split){ /* soft shadow on the ground */
         float sh=0,mn=1,ao; V q=g; q.z=.03f; if(kind<=6){ for(float tt=.05f;tt<12;tt+=.06f+tt*.03f){ V r=add(q,mul(L,tt)); mn=fminf(mn,.5f+3*(r.z-grid(GH,r.x,r.y))/(tt+.3f)); if(mn<0)break; } ao=9; }
-        else { float tt=.05f; for(int k=0;k<60&&tt<9;k++){ float e=map(add(q,mul(L,tt))); mn=fminf(mn,7*e/tt); if(e<.01f){mn=0;break;} tt+=cl(e,.04f,.4f);} ao=map(v(g.x,g.y,.15f)); }
-        sh=(1-cl(mn,0,1))*.42f; sh=fmaxf(sh,.4f*cl(1-ao/.45f,0,1)); if(kind>=15&&kind<=18) sh*=.6f; acc[3]+=sh; continue; }
+        else { float tt=.05f; for(int k=0;k<(kind>=50?260:60)&&tt<9;k++){ float e=map(add(q,mul(L,tt))); mn=fminf(mn,(kind>=50?5:7)*e/tt); if(e<.01f){mn=0;break;} tt+=kind>=50?cl(e*.35f,.02f,.12f):cl(e,.04f,.4f);} ao=map(v(g.x,g.y,.15f)); }
+        sh=(1-cl(mn,0,1))*.42f; sh=fmaxf(sh,.4f*cl(1-ao/.45f,0,1)); if(kind>=15&&kind<=18) sh*=.6f;
+        if(kind>=50){ sh=fmaxf(0,sh-.09f)*(kind>=60?1.25f:1.6f); float dirt=0; /* bare trodden earth under and before the house */
+          if(kind<60){ float qx=fmaxf(fabsf(g.x-2)-2.0f,0), qy=fmaxf(fabsf(g.y-2)-2.0f,0), dd=sqrtf(qx*qx+qy*qy); float path=fmaxf(fabsf(g.y-2)-.55f,fmaxf(g.x-5.7f,3-g.x)); dd=fminf(dd,fmaxf(path,0)); dirt=sst(.62f,.05f,dd+.62f*(fbm(v(g.x*2.2f,g.y*2.2f,3),4)-.45f)+.25f*(noise(v(g.x*13,g.y*13,1))-.5f)); }
+          float tone=.62f+.75f*fbm(v(g.x*4,g.y*4,8),4); float dc[3]={74,55,37}; for(int k=0;k<3;k++) gnd[k]+=dc[k]*tone*dirt*(1-sh); sh=dirt+sh*(1-dirt); }
+        if(split) gnd[3]+=sh; else acc[3]+=sh; if(!hit) continue; d=map(p); }
       int m=bestm; float e=.02f; V n=norm(v(map(v(p.x+e,p.y,p.z))-map(v(p.x-e,p.y,p.z)),map(v(p.x,p.y+e,p.z))-map(v(p.x,p.y-e,p.z)),map(v(p.x,p.y,p.z+e))-map(v(p.x,p.y,p.z-e))));
       float ao=1,shd=1; int hf=kind<=6;
       if(hf&&m==ROCK){ float d=.035f; n=norm(v(grid(GH,p.x-d,p.y)-grid(GH,p.x+d,p.y),grid(GH,p.x,p.y-d)-grid(GH,p.x,p.y+d),2*d)); }
@@ -233,8 +314,12 @@ int main(int argc, char **argv) {
       if(m==ROCK||m==STONE){ tx=.62f+.75f*fbm(mul(p,3.1f),5); float cr=ridge(v(p.x*1.7f,p.y*1.7f,p.z*2.6f),3); tx*=1-.45f*sst(.58f,.86f,cr); tx*=.74f+.52f*noise(mul(p,13)); float fis=ridge(v(p.x*3.4f+5,p.y*3.4f,p.z*.55f),3); tx*=1-.5f*sst(.6f,.88f,fis);
         float moss=sst(.46f,.74f,n.z+.75f*(fbm(mul(p,1.1f),3)-.5f)-.0f*p.z)*(m==ROCK?.92f:.5f); if(kind==19||kind==20) moss*=.6f; float g2[3]={40,44,24}; for(int k=0;k<3;k++) c[k]=mix(c[k],g2[k],moss);
         if(m==STONE){ float bx=fmodf(p.z+20,.42f); float course=floorf((p.z+20)/.42f), jx=fmodf((fabsf(n.x)>fabsf(n.y)?p.y:p.x)+20+.29f*fmodf(course,2),.58f); if(bx<.05f||jx<.05f) tx*=.38f; tx*=.8f+.4f*hash((int)course,(int)((p.x+20)/.58f),(int)((p.y+20)/.58f)); } }
-      else if(m==WOOD||m==BARK||m==BAMBOO){ tx=.5f+.9f*noise(v(p.x*11,p.y*11,p.z*1.6f)); tx*=.72f+.4f*fbm(mul(p,1.7f),3); if(m!=BAMBOO) tx*=.85f+.3f*noise(mul(p,22)); }
+      else if(m==WOOD||m==BARK||m==BAMBOO){ tx=.5f+.9f*noise(v(p.x*11,p.y*11,p.z*1.6f)); tx*=.72f+.4f*fbm(mul(p,1.7f),3); if(m!=BAMBOO) tx*=.85f+.3f*noise(mul(p,22)); if(kind>=60) tx*=1.45f; else if(kind>=50) tx*=1.18f; }
       else if(m==THATCH){ tx=.35f+1.15f*noise(v(p.x*17,p.y*17,p.z*2.2f)); tx*=.55f+.8f*fbm(mul(p,1.6f),4); float bd=fmodf(p.z*2.3f+10+.3f*noise(mul(p,5)),1); tx*=.78f+.3f*bd; }
+      else if(m==NIPA){ int along=fabsf(n.y)>fabsf(n.x); float u=along?p.x:p.y; tx=.42f+.95f*noise(v(u*24,p.z*1.7f,along*9)); tx*=.62f+.62f*fbm(v(p.x*1.5f,p.y*1.5f,p.z*2.4f),4); tx*=.82f+.36f*noise(v(u*60,p.z*3,2)); if(noise(v(p.x*1.1f+4,p.y*1.1f,p.z*.9f))>.66f){ c[0]=78;c[1]=74;c[2]=42; } }
+      else if(m==SAWALI){ float u=(fabsf(n.x)>fabsf(n.y)?p.y:p.x)*7.5f+40, w=p.z*7.5f+40; int iu=(int)u, iw=(int)w, over=((iu+iw)>>1)&1; float fu=u-iu-.5f, fw=w-iw-.5f; float bulge=over?1-1.5f*fu*fu:1-1.5f*fw*fw, edge=over?fabsf(fw):fabsf(fu); tx=(over?1.10f:.74f)*bulge*(1-.5f*sst(.36f,.5f,edge)); tx*=.72f+.5f*fbm(mul(p,2.1f),3); tx*=.85f+.3f*hash(iu/2,iw/2,5); }
+      else if(m==BLADE){ tx=.55f+.9f*cl(p.z*2.4f,0,1); }
+      else if(m==LEAF){ tx=.50f+.85f*noise(mul(p,11)); tx*=.72f+.55f*fbm(mul(p,1.8f),3); float hi=noise(mul(p,19)); if(hi>.68f){ c[0]=86;c[1]=92;c[2]=44; } }
       else if(m==WATER){ float st=noise(v(p.x*8,p.y*8,p.z*1.1f+frame*2.3f)); tx=.75f+.75f*st; if(st>.62f){c[0]=132;c[1]=146;c[2]=142;} }
       else if(m==SAIL){ tx=.55f+.75f*fbm(mul(p,3.2f),4); float q=(kind==16||kind==18)?p.y:p.x; float z=fmodf(p.z*2.6f+20,1); if(z<.12f) tx*=.75f; if(fabsf(p.z-2.6f)<.42f && fmodf(fabsf(q-c[0]*0)+fabsf(p.z-2.6f)+20,.5f)<.2f){c[0]=84;c[1]=30;c[2]=22;} }
       else if(m==CLAY){ tx=.55f+.75f*fbm(mul(p,6),4); if(fabsf(p.z-.62f)<.04f||fabsf(p.z-.75f)<.02f) tx*=.5f; }
@@ -242,5 +327,5 @@ int main(int argc, char **argv) {
       float lit=.27f*sky*ao*ao+1.2f*key+(hf?.17f:.50f)*fill*ao+(hf?0:.07f); if(m==GOLD) lit=.5f; if(m==EMBER) lit=.75f+.5f*noise(mul(p,9)); if(m==DARK) lit=.5f; if(m==WATER) lit=.45f+.6f*key+.2f*sky;
       for(int k=0;k<3;k++){ float warm=k==0?1.05f:k==2?.92f:1; acc[k]+=cl(c[k]*tx*lit*mix(k==2?1.06f:k==0?.95f:1,warm,key),0,255); } acc[3]+=1+1000; }
     float hits=floorf(acc[3]/1001.f+1e-3f), rest=acc[3]-hits*1001; int o=(j*W+i)*4; float n=SS*SS; float al=(hits+fmaxf(rest,0))/n;
-    for(int k=0;k<3;k++) out[o+k]= al>0? acc[k]/n/al : 0; out[o+3]=al*255; }
-  FILE*f=fopen(argv[5],"wb"); int hd[4]={W,H,left,up}; fwrite(hd,4,4,f); fwrite(out,4,W*H*4,f); fclose(f); return 0; }
+    for(int k=0;k<3;k++) out[o+k]= al>0? acc[k]/n/al : 0; out[o+3]=al*255; if(split){ float g=gnd[3]/n; for(int k=0;k<3;k++) low[o+k]=g>0?gnd[k]/n/g:0; low[o+3]=g*255; } }
+  FILE*f=fopen(argv[5],"wb"); int hd[4]={W,H,left,up}; fwrite(hd,4,4,f); fwrite(out,4,W*H*4,f); if(split) fwrite(low,4,W*H*4,f); fclose(f); return 0; }

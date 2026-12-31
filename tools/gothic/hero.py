@@ -17,9 +17,19 @@ import numpy as np
 from common import PALETTE, PER_RAMP, grade
 
 SKIN, HAIR, CLOTH, TRIM, LEATHER, SILVER, HOSE, DARK, EDGE, BELT = range(10)
+GOLD, STRAW, WOOD, CLOTH2, RED, STEEL = range(10, 16)
+# The color of every material, and how much it shines.
+MATERIALS = {
+    SKIN: (196, 138, 102, 0.10), HAIR: (236, 234, 226, 0.22), CLOTH: (46, 46, 54, 0.16),
+    TRIM: (76, 76, 84, 0.18), LEATHER: (58, 44, 36, 0.34), SILVER: (190, 192, 196, 0.9),
+    HOSE: (40, 38, 42, 0.10), DARK: (18, 12, 10, 0.0), EDGE: (172, 168, 158, 0.1),
+    BELT: (112, 74, 46, 0.3), GOLD: (206, 150, 58, 0.8), STRAW: (150, 122, 74, 0.06),
+    WOOD: (96, 68, 44, 0.12), CLOTH2: (120, 108, 86, 0.10), RED: (150, 48, 34, 0.12),
+    STEEL: (150, 156, 160, 0.9),
+}
 CELL = 128  # width and height of one picture; he stands at (64, 116)
-BIG = 2  # the game shows figures in pixels this big
-FINE = 6  # and each of those is averaged from this many points across
+BIG = 1  # the game shows figures in pixels this big
+FINE = 3  # and each of those is averaged from this many points across
 UPPER_ARM, FOREARM, THIGH, SHIN = 14.0, 13.0, 18.5, 18.0
 HIP = 37.5
 SIZE = 0.87  # the finished man against the lengths used here
@@ -161,7 +171,9 @@ def pose_for(move, frame):
 class Figure:
     """The parts of one picture, turned to face the way he looks."""
 
-    def __init__(self, row):
+    def __init__(self, row, size=None, materials=None):
+        self.size = SIZE if size is None else size
+        self.materials = {**MATERIALS, **(materials or {})}
         a = math.radians(row * 45)
         # Facings run clockwise from the viewer; his right is then our left.
         self.view = np.array([
@@ -170,17 +182,17 @@ class Figure:
         self.parts = []
 
     def cone(self, material, a, ra, b, rb, melt=2.0):
-        a, b = self.view @ a * SIZE, self.view @ b * SIZE
-        ra, rb, melt = ra * SIZE, rb * SIZE, melt * SIZE
+        a, b = self.view @ a * self.size, self.view @ b * self.size
+        ra, rb, melt = ra * self.size, rb * self.size, melt * self.size
         self.parts.append((0, material, melt, *a, ra, *b, rb, 0, 0, 0, 0))
 
     def egg(self, material, center, radii, frame, melt=2.0):
         """Radii are forward, sideways and up in the given frame."""
         front, side = self.view @ frame[:, 0], self.view @ frame[:, 1]
-        self.parts.append((1, material, melt * SIZE, *(self.view @ center * SIZE), *(r * SIZE for r in radii), *front, *side))
+        self.parts.append((1, material, melt * self.size, *(self.view @ center * self.size), *(r * self.size for r in radii), *front, *side))
 
     def on_screen(self, point):
-        x, y, z = self.view @ point * SIZE
+        x, y, z = self.view @ point * self.size
         return 64 + x, 116 + y * 0.5 - z * 0.8660, y
 
 
@@ -277,7 +289,7 @@ def _renderer(folder):
     return program
 
 
-def render(figures):
+def render(figures, colors=COLORS, finish=None):
     """Every figure as an RGBA picture CELL across."""
     size = CELL // BIG * FINE
     small = CELL // BIG
@@ -288,16 +300,17 @@ def render(figures):
             batch = figures[start : start + 62]
             text = [f"{size} {len(batch)}"]
             for fig in batch:
+                text += [" ".join(f"{v:g}" for v in fig.materials[m]) for m in range(16)]
                 text.append(str(len(fig.parts)))
                 text += [" ".join(f"{v:.5g}" for v in part) for part in fig.parts]
             raw = subprocess.run([program], input="\n".join(text).encode(), stdout=subprocess.PIPE, check=True).stdout
             for picture in np.frombuffer(raw, np.float32).reshape(len(batch), size, size, 4):
                 tiny = cv2.resize(picture, (small, small), interpolation=cv2.INTER_AREA)
-                result.append(_finish(tiny))
+                result.append(_finish(tiny, colors) if finish is None else finish(tiny))
     return result
 
 
-def _finish(tiny):
+def _finish(tiny, colors):
     """Dark outline, shared palette, soft shadow, then up to the game's size."""
     small = tiny.shape[0]
     cover = tiny[..., 3]
@@ -307,8 +320,8 @@ def _finish(tiny):
     # The lowest and leftmost edges fall into shadow, which sets him off the grass.
     below = solid & ~np.roll(solid, -1, 0)
     rgb = np.where(below[..., None], rgb * 0.55, rgb)
-    near = ((rgb[:, :, None] - COLORS) ** 2 * np.array((0.30, 0.55, 0.15))).sum(3)
-    rgb = COLORS[near.argmin(2)]
+    near = ((rgb[:, :, None] - colors) ** 2 * np.array((0.30, 0.55, 0.15))).sum(3)
+    rgb = colors[near.argmin(2)]
     y, x = np.mgrid[0:small, 0:small] * BIG + BIG / 2
     shadow = 130 * np.clip(1.2 - np.hypot((x - 66) / 17, (y - 115) / 7.2), 0, 1)
     out = np.dstack((np.where(solid[..., None], rgb, 0), np.where(solid, 255, shadow)))

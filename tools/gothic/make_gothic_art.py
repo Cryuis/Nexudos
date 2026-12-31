@@ -23,6 +23,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import crops  # noqa: E402
 import fruits  # noqa: E402
 import ground  # noqa: E402
 import placeables  # noqa: E402
@@ -127,9 +128,6 @@ def make_ground():
 def make_plants():
     rng = np.random.default_rng
     look = dict(saturation=0.95, dither=5.0)
-    trees = ((10, 0.95, 0.0), (14, 0.72, 0.0), (15, 0.2, 0.0))
-    for i, (seed, leaves, lean) in enumerate(trees):
-        save(WORLD / f"jungle_{i}.png", finish(plants.gnarled(rng(seed), leaves, lean), **look))
     for i, (lean, tall) in enumerate(((16, 108), (-20, 120), (8, 92))):
         save(WORLD / f"palm_{i}.png", finish(plants.palm(rng(i + 1), lean, tall), **look))
     save(WORLD / "bamboo.png", finish(plants.bamboo(rng(2)), **look))
@@ -164,11 +162,32 @@ def make_scenery():
         ROOM.mkdir(exist_ok=True)
         (ROOM / "anchors.json").write_text(
             json.dumps({name: anchors[name]["anchor"] for name in ROOM_PIECES}, indent=1) + "\n")
+        catalog["houses"], catalog["boulders"], catalog["shadows"] = {}, {}, {}
         for path in sorted((folder / "spr").glob("*.png")):
             name = path.stem.rsplit("_", 1)[0] if path.stem.startswith("waterfall") else path.stem
             if name in ROOM_PIECES:
                 picture = np.array(Image.open(path).convert("RGBA"))
                 save(ROOM / path.name, finish(picture, 0.95, 0.72, 0.98, 5))
+                continue
+            if path.stem.endswith("_ground"):
+                # Shadow and bare earth, which the ground painter lays on the land.
+                name = path.stem.removesuffix("_ground")
+                picture = np.array(Image.open(path).convert("RGBA")).astype(np.float32)
+                height, width = picture.shape[:2]
+                y, x = np.mgrid[0:height, 0:width]
+                edge = np.minimum(np.minimum(x, width - 1 - x), np.minimum(y, height - 1 - y))
+                picture[..., 3] *= np.clip(edge / 24, 0, 1)
+                picture[..., :3] = grade(picture[..., :3], 0.95, 0.8, 0.98)
+                save(WORLD / path.name, picture)
+                catalog["shadows"][name] = anchors[name]["ground_anchor"]
+                continue
+            group = next((group for group, start in (
+                ("trees", "jungle_"), ("boulders", "boulder_"), ("houses", "kubo_"),
+                ("houses", "player_house")) if name.startswith(start)), None)
+            if group is not None:
+                picture = np.array(Image.open(path).convert("RGBA"))
+                save(WORLD / path.name, finish(picture, 1.0, 0.82, 0.98, 5))
+                catalog[group][name] = anchors[name]["anchor"]
                 continue
             if anchors[name]["anchor"] != catalog["scenery"][name]["anchor"]:
                 raise SystemExit(f"{name} moved; update scenery.json")
@@ -181,12 +200,14 @@ def make_scenery():
                 continue
             save(WORLD / path.name,
                  finish(picture, SCENERY_EXPOSURE.get(name, 0.92), 0.70, 0.98, 5))
+        text = json.dumps(catalog, indent=1)
+        (WORLD / "scenery.json").write_text(text + "\n", encoding="utf-8")
 
 
 def make_villagers():
-    sheet = original("assets/char/npc/npc_diagonal.png")
-    for look in villagers.LOOKS:
-        save(ROOT / f"assets/char/npc/villager_{look}.png", villagers.make_sheet(sheet, look))
+    """Everyone who lives on the island, and the keepers of the shops."""
+    for name, sheet in villagers.make_all():
+        save(ROOT / f"assets/char/npc/{name}.png", sheet)
 
 
 def make_items():
@@ -194,6 +215,8 @@ def make_items():
         (ROOT / folder).mkdir(exist_ok=True)
     for name, picture in fruits.make_all():
         save(ROOT / name, picture)
+    for name, picture in crops.make_all():
+        save(ROOT / "assets/crops" / name, picture)
     # Shop signs: the board of the farm sign, with a picture of the trade.
     board = np.array(Image.open(WORLD / "farm_sign.png").convert("RGBA")).astype(np.float32)
     for shop, icon in SHOP_SIGNS.items():

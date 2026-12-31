@@ -58,6 +58,7 @@ def to_palette(rgb, dither=7.0):
     if _LOOKUP is None:
         _LOOKUP = _lookup()
     height, width = rgb.shape[:2]
+    dither *= 0.35  # just enough to hide the steps between colors
     pattern = np.tile(_BAYER, (height // 4 + 1, width // 4 + 1))[:height, :width]
     index = np.clip(rgb + pattern[..., None] * dither, 0, 255).astype(np.uint8) >> 3
     return _LOOKUP[index[..., 0], index[..., 1], index[..., 2]]
