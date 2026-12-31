@@ -1,7 +1,29 @@
 # Nexodus
 
-An isometric action RPG prototype made with Python and Pygame Community
-Edition (pygame-ce).
+A farming and adventure game set on an island of the old Philippines, before the
+galleons came. Part Diablo, part Stardew Valley, made with Python and Pygame
+Community Edition (pygame-ce).
+
+## What's new
+
+![The newest changes to Nexodus, shown one by one](./screenshot/whats_new.gif)
+
+- **A farm of your own:** wake up in your house, plow the land, plant, water, and
+  harvest.
+- **35 Philippine fruits,** such as mangga, langka, durian, and saging. Each grows
+  as in real life: on a tree, on the trunk, on a trellis, or on the ground.
+- **Seasons:** fruit trees bear in their own season, stand bare when it is over, and
+  bear again when it returns.
+- **Five shops and crafting:** buy seeds, sell your harvest, cook, brew, and forge.
+- **Build your place:** set down fences, torches, tables, workbenches, and more.
+- **A living village:** a datu, warriors, farmers, and shopkeepers who greet you.
+- **A living island:** trees sway in the wind, and you can wade through rivers with
+  splashes and wet footprints.
+- **A new hero, new houses, and a new launcher.**
+
+Every change is listed in the [changelog](./CHANGELOG.md).
+
+## The island
 
 The world is a large island of 240 x 195 tiles. A walled town with a market
 stands at the mouth of a river, with rice fields to the west, a farm plateau and
@@ -9,7 +31,7 @@ a cave to the north, limestone mountains with waterfalls and old ruins beyond,
 docks on the east coast, and three smaller islands offshore. Open the **MAP**
 panel to see all of it with the names of its places.
 
-## Screenshot
+## World editor
 
 ![World editor showing the isometric map and tile palette](./screenshot/worldedit.png)
 
