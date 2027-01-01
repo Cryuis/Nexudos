@@ -56,9 +56,31 @@ VILLAGERS = (
         night_lines=("All quiet. So far.",),
     ),
     Villager(
+        "guard_gate", "Lakandula", "spearman", (78, 128),
+        posts=((78, 128), (80, 122), (86, 129)), stays_up=True,
+        lines=(
+            "Wolves keep to the forest and the old ruins. Do not go there without a sword.",
+            "A kampilan is for cutting. Put it on your belt and ready it before you need it.",
+        ),
+        night_lines=(
+            "The dead walk at night. If they follow you, bring them to us.",
+            "We hold the south-west gate. Run here if you must.",
+        ),
+    ),
+    Villager(
+        "watch_square", "Sumakwel", "sentry", (101, 117),
+        posts=((101, 117), (106, 121), (96, 117)), stays_up=True,
+        lines=(
+            "I have speared more of the dead than I can count.",
+            "In the Gubat the wolves rise on two legs when the sun is gone.",
+        ),
+        night_lines=("Steel in hand, friend. They come in threes.",),
+    ),
+    Villager(
         "merchant", "Banog", "merchant", (99, 122), roam=3,
         lines=(
-            "Binhi, by the square, sells the seeds of every fruit on the island.",
+            "Binhi sells the seeds of every fruit. For vegetables and rice, go to Gulayan.",
+            "Aling Sinta and Mang Berto always need something grown. Ask them for work.",
             "The albularyo has a potion table. Spinach and a log, brewed together, close a wound.",
             "The general store buys almost anything. The others only want what they trade in.",
         ),
@@ -83,7 +105,9 @@ VILLAGERS = (
         lines=(
             "Till your field with a hoe, sow your seeds, then water them. Simple, and never easy.",
             "Plow wherever you like on your own land. The village is no place for a hoe.",
-            "Three dry days and a crop is dead. Water it before you sleep.",
+            "Water each plot once a day. Three dry nights and the crop is dead.",
+            "Hold the button and pull your hoe along the row. Seeds and water go the same way.",
+            "A scarecrow or a ring of garlic keeps the night out of your field.",
             "When the rice turns gold, the whole valley smells of it.",
         ),
     ),

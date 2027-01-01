@@ -455,6 +455,100 @@ def cabbage(p, stage, spec, fruit, ripe):
             p.rod(FLOWER, low, 0.75, high, 0.4)
 
 
+def rice(p, stage, spec, fruit, ripe):
+    s, rng = p.s, p.rng
+    for clump, (x, y) in enumerate(((-13, -3), (0, -6), (13, -2), (-7, 7), (8, 8))):
+        for k in range((4, 7, 9, 9)[stage]):
+            a = k * 2.4 + clump
+            way = unit(P(math.cos(a) * 0.42, math.sin(a) * 0.3, 1.6))
+            p.blade(P(x, y, 0), way, 33 * s + 2, 0.9, 1.3 * s + 0.6, 6, PALE if k % 3 == 0 else None)
+        if stage < 2:
+            continue
+        for k in range(4):  # ears heavy with grain, bending over
+            a = k * 1.57 + clump * 0.7
+            at, way = P(x, y, 26 * s), unit(P(math.cos(a) * 0.5, math.sin(a) * 0.35 + 0.15, 1.1))
+            for j in range(9):
+                at = at + way * 2.5
+                way = unit(way + P(math.cos(a) * 0.12, 0.05, -0.30))
+                p.rod(STEM, at - way * 2.5, 0.5, at, 0.4)
+                if j > 1:
+                    p.egg(FRUIT if j % 2 else SECOND, at + P(0, 0.4, -0.5), (1.9, 1.25, 1.25), way)
+
+
+def eggplant(p, stage, spec, fruit, ripe):
+    s, rng = p.s, p.rng
+    top = P(0, 0, 25 * s)
+    p.rod(STEM, P(0, 0, 0), 1.5 * s + 0.5, top, 1.1 * s + 0.3)
+    for k in range((5, 9, 13, 13)[stage]):
+        a, high = k * 2.4, 0.3 + 0.7 * ((k * 5) % 13) / 13
+        way = unit(P(math.cos(a), math.sin(a), 0.45))
+        root = P(0, 0, 25 * s * high)
+        tip = root + way * 9 * s
+        p.rod(STEM, root, 0.7, tip, 0.5)
+        p.leaf(tip, unit(way + P(0, 0, -0.35)), 13 * s + 3, 0.72)
+    if stage >= 2:
+        r = 3.9 if ripe else 2.3
+        for x, y, z in ((-12, 9, 12), (11, 10, 13), (0, 13, 10), (-5, 9, 22), (9, 6, 24)):
+            at = P(x, y, z)
+            p.egg(FRUIT, at, (r * 1.9, r * 0.82, r * 0.82), P(0.12, 0, -1), 1)
+            p.egg(SECOND, at + P(-0.9, r * 0.45, 1.5), (r * 1.2, r * 0.3, r * 0.3), P(0.12, 0, -1), 1)
+            p.egg(EXTRA, at + P(0, 0, r * 1.75), (r * 0.7, r * 0.72, r * 0.5))
+            p.rod(EXTRA, at + P(0, 0, r * 1.7), 0.7, at + P(0, -2, r * 1.9 + 4), 0.6)
+
+
+def long_beans(p, at, r):
+    for dx in (-1.2, 0.2, 1.5):
+        last = at + P(dx * 1.4, 0, 6)
+        for k in range(4):
+            nxt = last + P(0.5 * math.sin(k + dx), 0.15, -5.2)
+            p.rod(FRUIT if dx < 1 else SECOND, last, 0.95, nxt, 0.85)
+            last = nxt
+
+
+def ribbed(p, at, r):  # kalabasa
+    for k in range(9):
+        a = k * math.tau / 9
+        p.egg(FRUIT if k % 2 else SECOND, at + P(math.cos(a), math.sin(a), 0) * r * 0.5, (r * 0.62, r * 0.50, r * 0.72), P(math.cos(a), math.sin(a), 0))
+    p.rod(STEM, at + P(0, 0, r * 0.5), 1.5, at + P(1.5, 0, r * 1.12), 1.1)
+
+
+def taro(p, stage, spec, fruit, ripe):
+    s = p.s
+    for k in range((3, 5, 8, 9)[stage]):
+        a = k * 2.4 + 0.5
+        up = 1.5 if k < 3 else 0.9
+        way = unit(P(math.cos(a), math.sin(a) * 0.8, up))
+        tip = way * (30 * s + 3) * (1 if k < 6 else 0.72)
+        p.rod(EXTRA, P(math.cos(a) * 1.5, math.sin(a) * 1.5, 0), 1.4 * s + 0.4, tip, 0.8)
+        out = unit(P(math.cos(a), math.sin(a) + 0.25, -0.75))
+        side = np.cross(P(0, 0, 1), unit(out * P(1, 1, 0)))
+        big = 13 * s + 2
+        for f in (-1, 1):  # two lobes and a point: a heart
+            p.leaf(tip - out * big * 0.3 + side * f * big * 0.16, unit(out + side * f * 0.12), big * 1.15, 0.62, PALE if k % 2 else LEAF)
+        p.rod(PALE, tip - out * big * 0.25 + P(0, 0, 0.9), 0.5, tip + out * big * 0.65 + P(0, 0, 0.9), 0.3)
+    if stage >= 2:
+        r = 6.0 if ripe else 3.4
+        for x, y, q in ((-7, 6, 0.8), (6, 7, 0.85), (0, 9, 1.0)):
+            p.egg(FRUIT, P(x, y, r * 0.5 * q), (r * q, r * 0.85 * q, r * 0.95 * q))
+            for k in range(3):
+                p.egg(SECOND, P(x, y, r * q * (0.1 + 0.34 * k)), (r * q * (1.02 - 0.12 * k), r * q * (0.88 - 0.1 * k), 0.5))
+
+
+def garlic(p, stage, spec, fruit, ripe):
+    s = p.s
+    for clump, (x, y) in enumerate(((-13, -1), (0, -5), (13, 0), (-7, 9), (8, 10))):
+        for k in range((3, 4, 6, 6)[stage]):
+            a = k * 2.4 + clump
+            p.blade(P(x, y, 2), unit(P(math.cos(a) * 0.55, math.sin(a) * 0.4, 1.3)), 23 * s + 2, 1.3, 1.5 * s + 0.5, 5, PALE if k % 2 else None)
+        if stage >= 2:
+            r = 4.6 if ripe else 2.7
+            at = P(x, y, r * 0.75)
+            for k in range(6):
+                a = k * math.tau / 6
+                p.egg(FRUIT if k % 2 else SECOND, at + P(math.cos(a), math.sin(a), 0) * r * 0.42, (r * 0.5, r * 0.56, r * 0.82))
+            p.rod(FRUIT, at + P(0, 0, r * 0.5), r * 0.42, at + P(0, 0, r * 1.5), r * 0.2, 1)
+
+
 def tree(fruit, color, second=None, leaf="fresh", bark=(112, 82, 56), extra=None, **spec):
     return crown_tree, fruit, color, second, leaf, bark, extra, spec
 
@@ -467,6 +561,12 @@ def other(build, fruit, color, second=None, leaf="fresh", bark=(112, 82, 56), ex
 CROPS = {
     "spinach": other(spinach, None, (70, 140, 50), None, "fresh", extra=(168, 196, 104)),
     "cabbage": other(cabbage, None, (150, 194, 98), (178, 214, 122), "blue"),
+    "palay": other(rice, None, (232, 190, 84), (206, 154, 58), "bright"),
+    "talong": other(eggplant, None, (92, 42, 118), (160, 104, 184), "fresh", extra=(96, 138, 62)),
+    "sitaw": other(trellis, long_beans, (150, 196, 72), (122, 170, 62), "fresh", bark=(104, 112, 60)),
+    "kalabasa": other(ground_vine, ribbed, (226, 142, 52), (196, 108, 36), "deep", size=10.5),
+    "gabi": other(taro, None, (134, 96, 66), (98, 68, 48), "blue", extra=(132, 92, 104)),
+    "bawang": other(garlic, None, (240, 230, 212), (206, 180, 190), "bright"),
     "atis": tree(knobby, (150, 180, 92), (118, 152, 74), size=5.4, slim=0.42),
     "abukado": tree(two_tone(0.82, 1.22), (104, 62, 78), (134, 84, 92), "bright", size=5.9, count=8),
     "balimbing": tree(star, (255, 226, 84), (246, 196, 52), "fresh", size=5.6, shape="wide"),

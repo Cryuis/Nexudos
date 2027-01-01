@@ -399,6 +399,16 @@
    ],
    "frames": 1,
    "kind": "solid"
+  },
+  "sign_vegetables": {
+   "label": "Vegetable Shop Sign",
+   "footprint": 1,
+   "anchor": [
+    34,
+    63
+   ],
+   "frames": 1,
+   "kind": "solid"
   }
  },
  "trees": {

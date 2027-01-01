@@ -37,6 +37,8 @@ MODELS = {
     "saw_bench": Model(36, 2, 1.5, 22, ((0, 0), (0, 1))),
     "anvil": Model(31, 1, 1.4, 14),
     "cooking_pot": Model(38, 1, 1.8, 16),
+    "tapayan": Model(46, 1, 1.5, 12),
+    "irrigator": Model(47, 1, 1.9, 12),
     "forge": Model(32, 2, 3.3, 16, ((0, 0), (1, 0), (0, 1), (1, 1))),
 }
 
@@ -81,6 +83,8 @@ PLACEABLES = {
         Placeable("Torch", OUTDOOR, _turns("torch", 1), light=170, frames=4),
         Placeable("Scarecrow", OUTDOOR, _turns("scarecrow")),
         Placeable("Farm Sign", OUTDOOR, _turns("sign")),
+        Placeable("Tapayan", OUTDOOR, _turns("tapayan", 1), "winery"),
+        Placeable("Bamboo Irrigator", OUTDOOR, _turns("irrigator")),
         Placeable("Saw Bench", OUTDOOR, _turns("saw_bench"), "sawbench"),
         Placeable("Forge", OUTDOOR, _turns("forge"), "forge", light=150),
         Placeable("Stool", INDOOR, _turns("stool", 2)),

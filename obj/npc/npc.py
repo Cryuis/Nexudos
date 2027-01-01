@@ -12,6 +12,7 @@ from pathlib import Path
 import pygame
 
 from obj.npc.villagers import VILLAGERS, greeting
+from obj.npc.watch import Watch
 
 
 NPC_IMAGE_FOLDER = Path(__file__).resolve().parents[2] / "assets/char/npc"
@@ -137,6 +138,16 @@ class NPC:
         self.alpha = 255.0
         self.going_home = False
         self.idle_timer = random.uniform(2.0, 8.0)
+        # Guards can fight.
+        self.keeps_watch = villager.stays_up
+        self.watch = Watch(self) if self.keeps_watch else None
+
+    def can_be_hunted(self):
+        return self.keeps_watch and not self.hidden and self.watch.winded <= 0
+
+    def take_damage(self, game, amount, foe):
+        if self.watch is not None:
+            self.watch.take_damage(game, amount, foe)
 
     @staticmethod
     def _load_frames(look):
@@ -526,6 +537,12 @@ class NPC:
             self.speech_remaining -= delta_seconds
             if self.speech_remaining <= 0.0:
                 self.speech = None
+        if (
+            getattr(self, "watch", None) is not None
+            and getattr(game, "foes", None) is not None
+            and self.watch.update(game, delta_seconds)
+        ):
+            return
         # Those who keep watch carry on as if it were day.
         night = _is_night(game) and not self.villager.stays_up
 
@@ -640,7 +657,16 @@ class NPC:
     def draw(self, surface, ground_position):
         if self.hidden:
             return
-        image = self.image
+        watch = getattr(self, "watch", None)
+        blow = watch.picture() if watch is not None else None
+        image = self.image if blow is None else blow[0]
+        if watch is not None and watch.flash > 0:
+            image = image.copy()
+            image.fill((90, 60, 54, 0), special_flags=pygame.BLEND_RGBA_ADD)
+        if blow is not None:
+            foot = blow[1]
+            surface.blit(image, (round(ground_position[0]) - foot[0], round(ground_position[1]) - foot[1]))
+            return
         if self.alpha < 255.0:
             image = image.copy()
             image.set_alpha(int(round(self.alpha)))

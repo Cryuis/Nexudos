@@ -6,19 +6,25 @@ Community Edition (pygame-ce).
 
 ## What's new
 
-![The newest changes to Nexodus, shown one by one](./screenshot/whats_new.gif)
+![The newest changes to Nexodus, shown one by one](./screenshot/whats_new_farm.gif)
 
-- **A farm of your own:** wake up in your house, plow the land, plant, water, and
-  harvest.
+- **A farm of your own:** wake up in your house, plow the land, plant, water once a
+  day, and harvest. The game saves every time you sleep or quit.
+- **Work for the sellers:** grow what they ask for, gain farming levels, and hire
+  workers to open new fields.
 - **35 Philippine fruits,** such as mangga, langka, durian, and saging. Each grows
   as in real life: on a tree, on the trunk, on a trellis, or on the ground.
 - **Seasons:** fruit trees bear in their own season, stand bare when it is over, and
   bear again when it returns.
-- **Five shops and crafting:** buy seeds, sell your harvest, cook, brew, and forge.
+- **Six shops and crafting:** buy seeds, sell your harvest, cook, brew, and forge.
 - **Build your place:** set down fences, torches, tables, workbenches, and more.
 - **A living village:** a datu, warriors, farmers, and shopkeepers who greet you.
 - **A living island:** trees sway in the wind, and you can wade through rivers with
   splashes and wet footprints.
+- **The hall of portals:** the cave in the north carries you to halls that hang in the
+  dark. Step through to Act 1; the other acts are locked and open soon.
+- **Fighting:** draw your kampilan against wolves, werewolves, aswang, and the walking
+  dead. At night the village guards fight beside you.
 - **A new hero, new houses, and a new launcher.**
 
 Every change is listed in the [changelog](./CHANGELOG.md).
@@ -85,13 +91,29 @@ them on GitHub and publishes them on the repository's Releases page.
 - **Seasons:** Every seed says when it grows. Out of season, fruit trees stand bare
   until their season returns; other crops die and can be clicked away.
 - **Water:** Rivers and the shallow shore can be waded, slowly. Deep sea cannot.
+- **Growing:** Water a plot once a day; crops grow overnight. Seeds say how many days
+  they need. Hold the mouse button and pull along a row to plow, sow, water, or pick it
+  all. Full-grown trees find their own water. Rain waters everything. Some crops come
+  out silver or golden, more often with compost and a higher farming level.
+- **Quests:** Aling Sinta (Binhi) asks for fruit, Mang Berto (Gulayan) for vegetables.
+  Click the counter, then **Quests**, and choose one of three. The QUESTS button shows
+  your progress, your farming level, and your fields.
+- **New fields:** Read the signs west and south of the farm. Workers clear a field in
+  game hours (one hour is 25 seconds); the sign counts down. Sleeping helps.
+- **Wine:** From farming level 2, make a Tapayan at the workbench, set it down on the
+  farm, and click it to fill it.
+- **Guard your crops:** Creatures may trample open crops at night. Scarecrows, torches,
+  and garlic keep them off.
+- **Saving:** The game saves when you sleep and when you quit, or from the MENU button.
+  The file is `%APPDATA%\Nexodus\save.json`.
 - **Fruit:** 35 Philippine fruits grow from seed. Sow in tilled soil, water every
   day, and pick when the golden mark shows. Most keep standing and bear again.
 - **Set things down:** Make fences, walls, torches, tables and more at the
   workbench. Put one on the belt and select it to see where it would stand. Click
   to place it, press `R` to turn it, and right-click to pick it up again. Each item
   is for outdoors (your farm), indoors (your house), or anywhere.
-- **Shops:** Five huts in town are shops: Binhi (seeds and fruit), Tindahan
+- **Shops:** Six huts in town are shops: Binhi (fruit and tree seeds),
+  Gulayan (vegetables and rice), Tindahan
   (general store), Panday (blacksmith), Albularyo (potions), and Karpintero
   (woodwork). Click the counter to trade. Click an item to buy or sell one;
   Shift-click buys five or sells the stack.
@@ -117,6 +139,14 @@ them on GitHub and publishes them on the repository's Releases page.
   table to see discovered recipes. Find crafting materials to reveal recipes
   for Healing Potions and Mana Potions. Put a potion on the belt, ready it, and
   click the world to drink it.
+- **Fight:** Ready the kampilan on your belt (key `6`), then click an enemy. You follow it
+  and strike until it falls. **Space** strikes at the nearest one; Shift-click strikes
+  where you point. Wolves live at the old tower, the old temple, and the forest ruins.
+- **Night:** The dead come out of the dark. Stay near torches, or lead them to the guards
+  in the village. Everything that the night brought falls to dust at sunrise.
+- **The hall of portals:** Walk into the mouth of the cave (Yungib on the map), or
+  click it. Climb the stairs and walk into the Act 1 gateway to go through. Walk into
+  the gateway marked Way out to return to the island.
 - **Sail to the islands:** Walk to the torch at the end of a pier. The boat
   takes you across; walk to the end of the island's pier to come back.
 - **CHAR / QUESTS / MAP / INV / SPELLS:** Open that HUD panel. The active
@@ -125,7 +155,9 @@ them on GitHub and publishes them on the repository's Releases page.
 - **Number keys 1–7 and 0:** Ready or stow the matching numbered slot in the
   HUD's belt. The readied slot uses its lit selected frame.
 - **MENU:** Pause the game and choose Resume or Quit.
-- **Hover a globe:** Read the current health or mana total.
+- **Energy:** The green globe. Blows and tools use it up; rest, food, and sleep bring it
+  back. When it is empty your blows are weak and your tools have to wait.
+- **Hover a globe:** Read the current health, mana, or energy total.
 - **Belt slots:** Hover one of the item slots along the top of the HUD to read
   its tooltip. Click the hoe to ready it; click it again to stow it. Click a
   belt slot to ready it, then click an item in the INV pack to move that item
@@ -185,3 +217,8 @@ files there paint the scenery and ground tiles.
 
 The editor and game share `world.json`: export your edits before starting the
 game to play the updated map.
+
+## Credits
+
+- **Cyrus Cavero** ([Cryuis](https://github.com/Cryuis)): creator, ideas, and direction.
+- **Claude** by Anthropic: AI assistant for code, art, and testing.

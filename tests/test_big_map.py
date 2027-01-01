@@ -103,6 +103,8 @@ class BigMapTests(unittest.TestCase):
                 if name in SCENERY_VARIANTS and name not in checked:
                     checked.add(name)
                     for cell in scenery_tiles(x, y, name):
+                        if cell in self.game.cave_paths:
+                            continue  # the cave can be walked into
                         self.assertTrue(self.game.is_blocked(*cell), name)
                     if name == "rice_green":
                         self.assertFalse(self.game.is_blocked(x, y))

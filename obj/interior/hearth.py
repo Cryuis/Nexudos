@@ -1,5 +1,7 @@
 """The stone hearth with its extended chimney and open fire."""
 
+from pathlib import Path
+
 import pygame
 
 from obj.interior.prop import InteriorProp, SPRITE_RECTS, _load_sheet
@@ -11,6 +13,32 @@ _SHAFT_SLICE = (24, 40)
 _CROWN_END = 24
 _CHIMNEY_EXTENSION_SRC = 84
 _BODY_HEIGHT = 104
+FIRE_PATH = Path(__file__).resolve().parents[2] / "assets/interior/hearth_fire.png"
+FIRE_FRAMES = 16
+FIRE_SPEED = 14  # frames a second
+# Where the middle of the logs lies, in the finished picture.
+FIRE_SPOT = (43, 118)
+_fire = []
+
+
+def fire_frames():
+    if not _fire:
+        strip = pygame.image.load(str(FIRE_PATH))
+        if pygame.display.get_surface() is not None:
+            strip = strip.convert_alpha()
+        wide = strip.get_width() // FIRE_FRAMES
+        _fire.extend(
+            strip.subsurface((i * wide, 0, wide, strip.get_height())) for i in range(FIRE_FRAMES)
+        )
+    return _fire
+
+
+def draw_fire(surface, corner, time):
+    """Burn the logs of a hearth whose picture has its top left at corner."""
+    frame = fire_frames()[int(time * FIRE_SPEED) % FIRE_FRAMES]
+    surface.blit(
+        frame, frame.get_rect(midbottom=(corner[0] + FIRE_SPOT[0], corner[1] + FIRE_SPOT[1] + 4))
+    )
 
 
 def _build_hearth_image():
@@ -44,30 +72,23 @@ def _build_hearth_image():
     # Lower chimney breast, mantle, firebox, and stone apron.
     body = source.subsurface((0, _CROWN_END, src_w, src_h - _CROWN_END)).copy()
 
-    # Soft warm fire glow tucked inside the dark firebox arch around the logs.
-    glow = pygame.Surface(body.get_size(), pygame.SRCALPHA)
-    fire_center = (96, 128)
-    pygame.draw.ellipse(
-        glow,
-        (220, 85, 18, 45),
-        (fire_center[0] - 18, fire_center[1] - 16, 36, 28),
-    )
-    pygame.draw.ellipse(
-        glow,
-        (255, 145, 40, 65),
-        (fire_center[0] - 11, fire_center[1] - 10, 22, 18),
-    )
-    pygame.draw.polygon(
-        glow,
-        (255, 205, 85, 110),
-        [(92, 132), (97, 116), (102, 132)],
-    )
-    pygame.draw.polygon(
-        glow,
-        (255, 125, 35, 95),
-        [(87, 133), (92, 122), (96, 133)],
-    )
-    body.blit(glow, (0, 0), special_flags=pygame.BLEND_RGBA_ADD)
+    # The bricks inside the arch are lit by the fire that is drawn over them.
+    glow = pygame.Surface(body.get_size())
+    for step in range(12):
+        reach = 1 - step / 12
+        pygame.draw.ellipse(
+            glow,
+            (9 * step, 4 * step, step),
+            pygame.Rect(0, 0, round(84 * reach), round(100 * reach)).move(
+                93 - round(42 * reach), 116 - round(50 * reach)
+            ),
+        )
+    lit = body.copy()
+    lit.fill((0, 0, 0, 0))
+    lit.blit(glow, (0, 0))
+    lit.blit(body, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
+    for _ in range(2):
+        body.blit(lit, (0, 0), special_flags=pygame.BLEND_RGB_ADD)
     extended.blit(body, (0, _CROWN_END + _CHIMNEY_EXTENSION_SRC))
 
     scale = _BODY_HEIGHT / src_h

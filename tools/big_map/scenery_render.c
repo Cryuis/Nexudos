@@ -272,6 +272,12 @@ static float map(V p) {
   case 44: { put(cap(p,v(0,0,.03f),v(0,0,.05f),.24f),IRON); put(cap(p,v(0,0,0),v(0,0,1.75f),.035f),IRON); put(cap(p,v(0,0,1.75f),v(.26f,0,1.78f),.03f),IRON);
     V q=sub(p,v(.26f,0,1.42f)); put(box(q,v(0,0,.2f),v(.12f,.12f,.025f)),IRON); put(box(q,v(0,0,-.2f),v(.13f,.13f,.03f)),IRON); for(int i=0;i<4;i++) put(cap(q,v(i&1?.11f:-.11f,i&2?.11f:-.11f,-.2f),v(i&1?.11f:-.11f,i&2?.11f:-.11f,.2f),.016f),IRON); put(len(v(q.x,q.y,q.z*.6f))-.075f,EMBER); put(cap(q,v(0,0,.2f),v(0,0,.36f),.012f),IRON); } break;
   case 45: { float r=len(v(p.x,p.y,0)); put(fmaxf(r-.3f,fabsf(p.z-.56f)-.04f),WOOD); for(int i=0;i<4;i++){ float sx=i&1?1:-1,sy=i&2?1:-1; put(cap(p,v(sx*.24f,sy*.24f,0),v(sx*.14f,sy*.14f,.54f),.045f),BARK);} put(cap(p,v(-.2f,-.2f,.2f),v(.2f,-.2f,.2f),.025f),BARK); put(cap(p,v(-.2f,.2f,.2f),v(.2f,.2f,.2f),.025f),BARK); } break;
+  case 46: { /* a wine jar, its mouth tied shut with cloth */ float z=p.z; float r=z<.08f?.24f:.44f*sqrtf(cl(1-powf((z-.5f)/.62f,2),0,1)); r=fmaxf(r,z>.9f&&z<1.08f?.25f:.18f); put(fmaxf((len(v(p.x,p.y,0))-r)*.6f,fmaxf(z-1.08f,-z)),CLAY);
+    put(fmaxf(fabsf(len(v(p.x,p.y,0))-.42f)-.02f,fabsf(z-.66f)-.025f),BARK); { V q=sub(p,v(0,0,1.1f)); q.z*=1.7f; put((len(q)-.29f)*.7f,CREAM);} put(fmaxf(fabsf(len(v(p.x,p.y,0))-.27f)-.035f,fabsf(z-1.03f)-.035f),RED); } break;
+  case 47: { /* bamboo water pipes: a tall cane with spouts on four sides */ put(cap(p,v(0,0,0),v(0,0,1.45f),.085f),BAMBOO); for(int i=0;i<3;i++) put(cap(p,v(0,0,.35f+.42f*i),v(0,0,.37f+.42f*i),.105f),BARK);
+    for(int i=0;i<4;i++){ float a=i*1.5708f+.785f, x=cosf(a), y=sinf(a); put(cap(p,v(0,0,1.28f),v(.5f*x,.5f*y,1.02f),.06f),BAMBOO); put(cap(p,v(.5f*x,.5f*y,1.02f),v(.52f*x,.52f*y,1.01f),.075f),BARK); put(cap(p,v(.55f*x,.55f*y,.98f),v(.66f*x,.66f*y,.45f),.022f),WATER); }
+    { float r=len(v(p.x,p.y,0)); put(fmaxf(fabsf(r-.2f*(1+.5f*(p.z-1.45f)))-.03f,fabsf(p.z-1.55f)-.11f),WOOD); put(fmaxf(r-.19f,fabsf(p.z-1.58f)-.02f),WATER); }
+    for(int i=0;i<6;i++){ float a=i*1.05f; put(len(sub(p,v(.2f*cosf(a),.2f*sinf(a),.05f)))-.1f,STONE);} } break;
   case 50: case 51: case 52: case 53: kubo(p,kind-50); break;
   case 60: case 61: case 62: case 63: case 66: tree_(p,kind==66?4:kind-60); break;
   case 64: case 65: boulder(p,kind-64); break;

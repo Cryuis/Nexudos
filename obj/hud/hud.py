@@ -9,7 +9,8 @@ from pathlib import Path
 import pygame
 
 from obj.hud.trade_panel import TradePanel
-from obj.hud.chest_panel import ChestPanel, draw_item_count, load_icon, loot_icon
+from obj.hud.chest_panel import ChestPanel, draw_item_count, draw_quality, load_icon, loot_icon
+from obj.hud.farm_panel import FarmPanel
 from obj.terrain.terrain import build_overview
 
 
@@ -18,6 +19,7 @@ ART_DIR = HUD_DIR / "precolonial"
 PANEL_PATH = ART_DIR / "panel.png"
 HEALTH_LIQUID_PATH = ART_DIR / "health.png"
 MANA_LIQUID_PATH = ART_DIR / "mana.png"
+ENERGY_LIQUID_PATH = ART_DIR / "energy.png"
 WINDOW_PATH = ART_DIR / "window.png"
 SMALL_WINDOW_PATH = ART_DIR / "window_small.png"
 FONT_DIR = Path(__file__).resolve().parents[2] / "font"
@@ -32,6 +34,8 @@ CREST_HEIGHT = 18
 HEALTH_ORB_CENTER = (139, 29)
 MANA_ORB_CENTER = (506, 28)
 ORB_RADIUS = 41
+ENERGY_ORB_CENTER = (597, 97)
+ENERGY_ORB_RADIUS = 25
 
 # Gold buttons along the left and right edges, matched to the painted frames
 # in panel.png (outer gold bevel at x=8/x=559 and across the listed rows).
@@ -106,8 +110,8 @@ LOG_MAX_LINES = 4
 
 # Tools are kept one to a slot; everything else piles up into stacks.
 # Marks that the anvil leaves on a tool.
-TOOL_CHANGES = ("title", "power", "capacity")
-UNSTACKABLE_ITEMS = frozenset(("Hoe", "Axe", "Pickaxe", "Watering Can"))
+TOOL_CHANGES = ("title", "power", "capacity", "quality")
+UNSTACKABLE_ITEMS = frozenset(("Hoe", "Axe", "Pickaxe", "Watering Can", "Kampilan"))
 PACK_COLUMNS = 10
 PACK_ROWS = 4
 PACK_SIZE = PACK_COLUMNS * PACK_ROWS
@@ -197,6 +201,10 @@ class Hud:
             )
             for path in (HEALTH_LIQUID_PATH, MANA_LIQUID_PATH)
         )
+        self._energy_liquid = pygame.transform.smoothscale(
+            pygame.image.load(str(ENERGY_LIQUID_PATH)).convert_alpha(),
+            (round(ENERGY_ORB_RADIUS * self.scale) * 2,) * 2,
+        )
         self._window_art = {}
         self._overview = None
         self.width, self.height = self.panel.get_size()
@@ -271,7 +279,9 @@ class Hud:
 
         self.health_orb_center = self._scaled_point(HEALTH_ORB_CENTER)
         self.mana_orb_center = self._scaled_point(MANA_ORB_CENTER)
+        self.energy_orb_center = self._scaled_point(ENERGY_ORB_CENTER)
         self.orb_radius = round(ORB_RADIUS * self.scale)
+        self.energy_orb_radius = round(ENERGY_ORB_RADIUS * self.scale)
         self.buttons = []
 
         self.log_font = pygame.font.Font(
@@ -303,7 +313,12 @@ class Hud:
             "mana_potion": load_icon("assets/items/mana_potion.png"),
         }
         self.chest_panel = ChestPanel()
+        self.screen_size = screen.get_size()
         self.trade = TradePanel(self)
+        self.farm = FarmPanel(self)
+        self.save_callback = None  # only set when the game is being saved
+        self.sure_to_restart = False
+        self.restart_requested = False
         self.item_slots = [None] * ITEM_SLOT_COUNT
         self.time_info = None
         self.item_slots[0] = {
@@ -341,6 +356,11 @@ class Hud:
             "name": "Pickaxe",
             "description": "A miner's pickaxe. Good for breaking stone.",
             "icon": _pickaxe_icon if _pickaxe_icon is not None else PICKAXE_ICON_PATH,
+        }
+        self.item_slots[5] = {
+            "name": "Kampilan",
+            "description": "A long sword of the old chiefs. Ready it, then click an enemy, or press Space.",
+            "icon": load_icon("assets/items/kampilan.png"),
         }
         self.quit_requested = False
         self._panel_buttons = []
@@ -391,6 +411,7 @@ class Hud:
         self.rect.midbottom = (screen.get_width() // 2, screen.get_height())
         self.health_orb_center = self._scaled_point(HEALTH_ORB_CENTER)
         self.mana_orb_center = self._scaled_point(MANA_ORB_CENTER)
+        self.energy_orb_center = self._scaled_point(ENERGY_ORB_CENTER)
         self.buttons = [
             (
                 key,
@@ -432,7 +453,7 @@ class Hud:
         del self.messages[: max(0, len(self.messages) - 6)]
 
     def is_over_ui(self, position):
-        if self.trade.is_open:
+        if self.trade.is_open or self.farm.is_open:
             return True
         if self.rect.collidepoint(position):
             return True
@@ -445,7 +466,7 @@ class Hud:
         )
 
     def is_modal(self):
-        return self.trade.is_open or self.panel_key in ("menu", "craft")
+        return self.trade.is_open or self.farm.is_open or self.panel_key in ("menu", "craft")
 
     def button_at(self, position):
         if not self.rect.collidepoint(position):
@@ -540,18 +561,20 @@ class Hud:
         return belt_item
 
     def orb_at(self, position):
-        for name, center in (
-            ("health", self.health_orb_center),
-            ("mana", self.mana_orb_center),
+        for name, center, radius in (
+            ("health", self.health_orb_center, self.orb_radius),
+            ("mana", self.mana_orb_center, self.orb_radius),
+            ("energy", self.energy_orb_center, self.energy_orb_radius),
         ):
             dx = position[0] - center[0]
             dy = position[1] - center[1]
-            if dx * dx + dy * dy <= self.orb_radius * self.orb_radius:
+            if dx * dx + dy * dy <= radius * radius:
                 return name
         return None
 
     def toggle_panel(self, key):
         self.panel_key = None if self.panel_key == key else key
+        self.sure_to_restart = False
         # Draw the map again each time it is opened.
         self._overview = None
         self._clear_panel_hover()
@@ -601,7 +624,11 @@ class Hud:
         if item["name"] in UNSTACKABLE_ITEMS:
             return None
         for entry in items:
-            if entry is not None and entry["name"] == item["name"]:
+            if (
+                entry is not None
+                and entry["name"] == item["name"]
+                and entry.get("quality", 0) == item.get("quality", 0)
+            ):
                 return entry
         return None
 
@@ -673,15 +700,14 @@ class Hud:
         if not self.has_items(ingredients):
             return False
         for name, needed in ingredients:
-            for index in range(len(self.inventory) - 1, -1, -1):
-                item = self.inventory[index]
-                if item.get("name") != name:
-                    continue
+            # Plain ones go first, so that silver and gold are kept for selling.
+            stacks = [item for item in reversed(self.inventory) if item.get("name") == name]
+            for item in sorted(stacks, key=lambda entry: entry.get("quality", 0)):
                 used = min(needed, item.get("count", 1))
                 item["count"] = item.get("count", 1) - used
                 needed -= used
                 if item["count"] <= 0:
-                    self.inventory.pop(index)
+                    self.inventory[:] = [entry for entry in self.inventory if entry is not item]
                 if needed <= 0:
                     break
             if needed > 0:
@@ -736,7 +762,7 @@ class Hud:
     # Events
     # ------------------------------------------------------------------
     def handle_event(self, event):
-        if self.trade.is_open and event.type in (
+        if (self.trade.is_open or self.farm.is_open) and event.type in (
             pygame.KEYDOWN,
             pygame.KEYUP,
             pygame.MOUSEMOTION,
@@ -744,7 +770,7 @@ class Hud:
             pygame.MOUSEBUTTONUP,
             pygame.MOUSEWHEEL,
         ):
-            return self.trade.handle_event(event)
+            return (self.trade if self.trade.is_open else self.farm).handle_event(event)
         if self.chest_panel.is_open:
             if event.type == pygame.MOUSEMOTION:
                 self.chest_panel.hovered_button = self.chest_panel.button_at(
@@ -842,6 +868,15 @@ class Hud:
             self._clear_panel_hover()
         elif action == "quit":
             self.quit_requested = True
+        elif action == "save":
+            self.panel_key = None
+            self._clear_panel_hover()
+            self.save_callback()
+        elif action == "restart":
+            # Asked twice, since it puts the old farm away.
+            if self.sure_to_restart:
+                self.restart_requested = True
+            self.sure_to_restart = not self.sure_to_restart
         elif action.startswith("craft:") and callable(self.crafting_callback):
             self.crafting_callback(action.split(":", 1)[1])
 
@@ -871,6 +906,16 @@ class Hud:
             self._mana_liquid,
             (142, 226, 236),
         )
+        tired = player.energy < player.max_energy * 0.15
+        self._draw_orb(
+            screen,
+            self.energy_orb_center,
+            player.energy / player.max_energy,
+            self._energy_liquid,
+            # Nearly empty, its surface blinks.
+            (255, 196, 92) if tired and pygame.time.get_ticks() % 600 < 300 else (186, 244, 128),
+            self.energy_orb_radius,
+        )
         self._draw_messages(screen)
         self._draw_button_highlights(screen)
         self._draw_item_slots(screen)
@@ -881,6 +926,7 @@ class Hud:
         self._draw_time(screen)
         self._draw_gold(screen, player)
         self.trade.draw(screen)
+        self.farm.draw(screen)
         self.chest_panel.draw(screen, self.hud_height, self.font, self.log_font)
         cell = self.chest_panel.hovered_cell
         if (
@@ -900,6 +946,14 @@ class Hud:
         text = self.font.render(f"{player.gold} gold", True, GOLD_COLOR)
         plate = text.get_rect().inflate(20, 8)
         plate.topright = (screen.get_width() - 12, 112)
+        weather = (getattr(self, "time_info", None) or {}).get("weather")
+        if weather:
+            words = self.log_font.render(weather, True, (168, 190, 208))
+            rain = words.get_rect().inflate(20, 8)
+            rain.topright = (plate.right, plate.bottom + 5)
+            pygame.draw.rect(screen, (22, 15, 10), rain)
+            pygame.draw.rect(screen, PANEL_INNER_EDGE, rain, 1)
+            screen.blit(words, words.get_rect(center=rain.center))
         pygame.draw.rect(screen, (22, 15, 10), plate)
         pygame.draw.rect(screen, PANEL_INNER_EDGE, plate, 1)
         screen.blit(text, text.get_rect(center=plate.center))
@@ -1031,14 +1085,14 @@ class Hud:
                 day = int(info.get("day", 1))
             except (TypeError, ValueError):
                 day = 1
-        # Three days per season, so each day is one third of a turn.
-        angle = math.radians((day - 1) * 120.0)
+        days = max(1, int(info.get("days", 3))) if isinstance(info, dict) else 3
+        angle = math.radians((day - 1) * 360.0 / days)
         # Wheel face.
         pygame.draw.circle(screen, (30, 18, 13), center, radius)
         pygame.draw.circle(screen, PANEL_EDGE, center, radius, width=2)
-        for tick in range(3):
-            tick_angle = math.radians(tick * 120.0)
-            inner = radius - round(6 * date_scale)
+        for tick in range(days):
+            tick_angle = math.radians(tick * 360.0 / days)
+            inner = radius - round((6 if days < 8 else 4) * date_scale)
             start = (
                 center[0] + round(math.cos(tick_angle) * inner),
                 center[1] + round(math.sin(tick_angle) * inner),
@@ -1047,7 +1101,7 @@ class Hud:
                 center[0] + round(math.cos(tick_angle) * radius),
                 center[1] + round(math.sin(tick_angle) * radius),
             )
-            pygame.draw.line(screen, GOLD_COLOR, start, end, 2)
+            pygame.draw.line(screen, GOLD_COLOR, start, end, 2 if days < 8 else 1)
         # Pointer for the current day.
         pointer_length = radius - round(4 * date_scale)
         # The hand starts outside the day number so both can be read.
@@ -1063,22 +1117,22 @@ class Hud:
         label = self.font.render(str(day), True, TEXT_COLOR)
         screen.blit(label, label.get_rect(center=center))
 
-    def _draw_orb(self, screen, center, fraction, liquid, surface_color):
+    def _draw_orb(self, screen, center, fraction, liquid, surface_color, radius=None):
         """Fill the empty glass globe painted on the panel with liquid."""
-        size = self.orb_radius * 2
+        radius = self.orb_radius if radius is None else radius
+        size = radius * 2
         drained = size - round(size * max(0.0, min(1.0, fraction)))
-        left = center[0] - self.orb_radius
-        top = center[1] - self.orb_radius
+        left = center[0] - radius
+        top = center[1] - radius
         screen.blit(
             liquid, (left, top + drained), (0, drained, size, size - drained)
         )
         self._draw_liquid_surface(
-            screen, (left, top), drained, liquid, surface_color
+            screen, (left, top), drained, liquid, surface_color, radius
         )
 
-    def _draw_liquid_surface(self, screen, topleft, drained, glass, color):
+    def _draw_liquid_surface(self, screen, topleft, drained, glass, color, radius):
         """Draw the liquid's top edge, as wide as the globe is at that height."""
-        radius = self.orb_radius
         if not 0 < drained < radius * 2:
             return
         half_width = round(math.sqrt(max(0, radius**2 - (radius - drained) ** 2))) - 1
@@ -1158,6 +1212,7 @@ class Hud:
                 continue
             icon = self._slot_icon(item["icon"], rect)
             screen.blit(icon, icon.get_rect(center=rect.center))
+            draw_quality(screen, rect, item)
             count = item.get("count", 1)
             if count > 1:
                 self._draw_slot_count(screen, rect, count, inset_x=3, inset_y=2)
@@ -1254,6 +1309,9 @@ class Hud:
         if self.hovered_orb == "health":
             text = f"Health {round(player.health)} / {player.max_health}"
             anchor = self.health_orb_center
+        elif self.hovered_orb == "energy":
+            text = f"Energy {round(player.energy)} / {player.max_energy}"
+            anchor = self.energy_orb_center
         else:
             text = f"Mana {round(player.mana)} / {player.max_mana}"
             anchor = self.mana_orb_center
@@ -1261,7 +1319,9 @@ class Hud:
         box = surface.get_rect(
             midbottom=(
                 anchor[0],
-                anchor[1] - self.orb_radius - round(6 * self.scale),
+                anchor[1]
+                - (self.energy_orb_radius if self.hovered_orb == "energy" else self.orb_radius)
+                - round(6 * self.scale),
             )
         ).inflate(round(16 * self.scale), round(10 * self.scale))
         pygame.draw.rect(screen, (12, 9, 7), box, border_radius=3)
@@ -1277,7 +1337,7 @@ class Hud:
             screen.get_width() - 60,
             round((680 if self.panel_key == "map" else 440) * self.scale),
         )
-        preferred_height = 530 if self.panel_key == "map" else 320
+        preferred_height = {"map": 530, "quests": 372, "menu": 350, "char": 388}.get(self.panel_key, 320)
         height = min(
             screen.get_height() - self.hud_height - 40,
             round(preferred_height * self.scale),
@@ -1321,7 +1381,7 @@ class Hud:
         elif self.panel_key == "spells":
             self._draw_text_panel(screen, content, "No spells learned.")
         elif self.panel_key == "quests":
-            self._draw_text_panel(screen, content, "No active quests.")
+            self.farm.draw_journal(screen, content)
         elif self.panel_key == "map":
             self._draw_map_panel(screen, player, world, scene, content)
         elif self.panel_key == "menu":
@@ -1470,9 +1530,11 @@ class Hud:
             ("Level", str(player.level)),
             ("Health", f"{round(player.health)} / {player.max_health}"),
             ("Mana", f"{round(player.mana)} / {player.max_mana}"),
+            ("Energy", f"{round(player.energy)} / {player.max_energy}"),
             ("Damage", player.damage_text),
             ("Gold", str(player.gold)),
             ("Experience", str(player.experience)),
+            ("Farming level", str(player.farm_level)),
         ]
         y = content.top
         line_height = self.font.get_linesize() + round(14 * self.scale)
@@ -1519,6 +1581,7 @@ class Hud:
             if item.get("icon"):
                 icon = self._slot_icon(loot_icon(item["icon"]), cell)
                 screen.blit(icon, icon.get_rect(center=cell.center))
+                draw_quality(screen, cell, item)
             count = item.get("count", 1)
             if count > 1:
                 self._draw_slot_count(screen, cell, count)
@@ -1586,17 +1649,23 @@ class Hud:
         pygame.draw.circle(screen, MINIMAP_PLAYER_EDGE, marker, 5)
         pygame.draw.circle(screen, MINIMAP_PLAYER, marker, 3)
 
+    def menu_choices(self):
+        if self.save_callback is None:
+            return (("resume", "Resume"), ("quit", "Quit"))
+        again = "Erase and start over?" if self.sure_to_restart else "New game"
+        return (("resume", "Resume"), ("save", "Save game"), ("restart", again), ("quit", "Save and quit"))
+
     def _draw_menu_panel(self, screen, content):
         note = self.font.render("Game paused.", True, TEXT_COLOR)
         screen.blit(
             note,
             note.get_rect(center=(content.centerx, content.top + note.get_height())),
         )
-        button_width = min(content.width, round(150 * self.scale))
+        button_width = min(content.width, round(210 * self.scale))
         button_height = round(30 * self.scale)
         gap = round(12 * self.scale)
-        y = content.centery
-        for action, label in (("resume", "Resume"), ("quit", "Quit")):
+        y = content.top + note.get_height() * 2 + round(22 * self.scale)
+        for action, label in self.menu_choices():
             rect = pygame.Rect(0, 0, button_width, button_height)
             rect.center = (content.centerx, y)
             pygame.draw.rect(screen, (34, 26, 18), rect)

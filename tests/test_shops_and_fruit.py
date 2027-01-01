@@ -18,6 +18,7 @@ from obj.items.catalog import (
     SHOPS,
     STATIONS,
     UPGRADES,
+    VEGETABLES,
     make_item,
 )
 
@@ -33,6 +34,8 @@ class CatalogTests(unittest.TestCase):
         for crop in FRUITS:
             self.assertTrue((ROOT / f"assets/crops/{crop.key}.png").is_file())
             self.assertIn(crop.seed_name, SHOPS["seeds"].stock)
+        for crop in VEGETABLES:
+            self.assertIn(crop.seed_name, SHOPS["vegetables"].stock)
         for shop in SHOPS.values():
             self.assertLessEqual(len(shop.stock), 40)
             for name in shop.stock:
@@ -57,7 +60,7 @@ class CatalogTests(unittest.TestCase):
 
     def test_every_crop_repays_its_seed(self):
         for crop in CROPS.values():
-            picks = 3 if crop.regrows else 1
+            picks = 4 if crop.regrows else 1
             self.assertGreater(crop.price * crop.harvest * picks, crop.seed_price, crop.key)
 
     def test_ingredients_and_upgrades_are_known(self):
@@ -129,9 +132,9 @@ class ShopGameTests(unittest.TestCase):
         self.visit("seeds")
         trade, hud = game.hud.trade, game.hud
         trade.open_shop(SHOPS["seeds"], game.player, game.record_items_sold)
-        game.player.gold = 90
+        game.player.gold = 160
         self.assertEqual(1, trade.buy("Kalamansi Seeds"))
-        self.assertEqual(55, game.player.gold)
+        self.assertEqual(90, game.player.gold)
         self.assertEqual(1, trade.buy("Kalamansi Seeds", 5))
         self.assertEqual(0, trade.buy("Durian Seeds"))
         hud.add_to_inventory(make_item("Mangga", 3))
@@ -147,9 +150,9 @@ class ShopGameTests(unittest.TestCase):
 
     def test_clicks_reach_the_shop_window(self):
         game = self.game
-        self.visit("seeds")
+        self.visit("vegetables")
         trade = game.hud.trade
-        trade.open_shop(SHOPS["seeds"], game.player)
+        trade.open_shop(SHOPS["vegetables"], game.player)
         game.draw_grid()
         spot = trade._cell(0, 0).center
         click = pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=spot)
@@ -199,7 +202,7 @@ class ShopGameTests(unittest.TestCase):
             self.run_for(1.3)
             self.assertEqual(crop.key, game.planted_tiles[plot])
             for stage in range(7):
-                game.plant_age[plot] = game.stage_seconds(crop.key) * stage
+                game.plant_age[plot] = float(stage)
                 self.assertEqual(stage, game.crop_stage(plot))
                 game.draw_grid()
             self.assertTrue(game.is_crop_ready(plot))
@@ -222,7 +225,8 @@ class ShopGameTests(unittest.TestCase):
         self.ready("Compost", 2)
         game.start_seed(plot)
         self.run_for(0.2)
-        self.assertGreater(game.plant_age[plot], 25)
+        self.assertEqual(1, game.plant_age[plot])
+        self.assertFalse(game.is_compostable(plot))  # once is enough
         self.assertEqual(1, game.hud.selected_item()["count"])
         self.ready("Mangga", 2)
         game.player.health = 50.0

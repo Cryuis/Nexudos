@@ -26,10 +26,26 @@ class Crop:
     harvest: int = 1  # how many are picked at once
     regrows: bool = False  # keeps standing and bears again
     seasons: str = ALL_YEAR  # first letters of the seasons it grows in
+    paddy: bool = False  # only grows in the wet soil of the pond field
 
     @property
     def seed_name(self):
         return f"{self.name} Seeds"
+
+    @property
+    def days(self):
+        """Watered days from seed to the first harvest."""
+        per_pace = {"tree": 6, "palm": 6, "bush": 6, "vine": 5, "ground": 5}.get(self.habit, 4)
+        return max(3, round(per_pace * self.pace))
+
+    @property
+    def is_tree(self):
+        return self.habit in ("tree", "palm")
+
+    @property
+    def days_again(self):
+        """Days from one harvest to the next, for what bears again and again."""
+        return max(2, round(self.days / 2))
 
     def grows_in(self, season):
         """Whether it lives and bears in a season; out of season it withers."""
@@ -52,12 +68,17 @@ SEASONS = {
     "durian": "UF", "guyabano": "UF", "kamias": "SU", "kasoy": "WS", "langka": "SU",
     "lanzones": "F", "mabolo": "UF", "makopa": "SU", "mangga": "SU", "mangosteen": "UF",
     "melon": "SU", "pakwan": "WS", "pili": "UF", "pinya": "SU", "rambutan": "UF",
+    "palay": "UF", "sitaw": "SU", "kalabasa": "UF", "gabi": "UF", "bawang": "WS",
     "sampalok": "WS", "santol": "UF", "suha": "FW", "tiesa": "FW", "ubas": "WS",
 }
 
 
+TREE_PRICE = 2  # a tree bears for years, so its seed costs this many times the listed price
+
+
 def _tree(key, name, english, pace, seed, price, harvest=2, habit="tree"):
-    return Crop(key, name, english, habit, pace, seed, price, harvest, True, SEASONS.get(key, ALL_YEAR))
+    return Crop(key, name, english, habit, pace, seed * TREE_PRICE, price, harvest, True,
+                SEASONS.get(key, ALL_YEAR))
 
 
 FRUITS = (
@@ -100,6 +121,12 @@ FRUITS = (
 VEGETABLES = (
     Crop("spinach", "Spinach", "Spinach", "leaf", 1.0, 8, 18, seasons=SEASONS["spinach"]),
     Crop("cabbage", "Cabbage", "Cabbage", "leaf", 1.0, 10, 24, seasons=SEASONS["cabbage"]),
+    Crop("talong", "Talong", "Eggplant", "leaf", 1.5, 30, 8, 2, True),
+    Crop("sitaw", "Sitaw", "String beans", "leaf", 1.5, 35, 9, 2, True, SEASONS["sitaw"]),
+    Crop("kalabasa", "Kalabasa", "Squash", "vine", 1.6, 25, 72, seasons=SEASONS["kalabasa"]),
+    Crop("gabi", "Gabi", "Taro", "leaf", 1.5, 14, 38, seasons=SEASONS["gabi"]),
+    Crop("bawang", "Bawang", "Garlic", "leaf", 1.25, 12, 30, seasons=SEASONS["bawang"]),
+    Crop("palay", "Palay", "Rice", "leaf", 1.5, 12, 15, 3, seasons=SEASONS["palay"], paddy=True),
 )
 CROPS = {crop.key: crop for crop in VEGETABLES + FRUITS}
 FRUIT_KEYS = frozenset(crop.key for crop in FRUITS)
@@ -117,16 +144,22 @@ def _item(name, description, buy=0, sell=0, icon=None, group="goods", **extra):
 
 
 for _crop in FRUITS:
-    _again = " Bears fruit again and again." if _crop.regrows else ""
+    _again = f" Ripe in {_crop.days} days." + (" Bears again and again." if _crop.regrows else "")
     _item(_crop.name, f"{_crop.english}. Eat it, sell it, or cook with it.", 0, _crop.price,
           f"{ICONS}/{_crop.key}.png", "produce", health=8, mana=4)
     _item(_crop.seed_name, f"{_crop.english}. Grows {_crop.season_words}.{_again}",
           _crop.seed_price, _crop.seed_price // 3, f"{ICONS}/{_crop.key}_seeds.png", "seeds")
 for _crop in VEGETABLES:
-    _item(_crop.name, f"Fresh {_crop.key} from your garden.", 0, _crop.price,
-          f"{ICONS}/{_crop.key}.png", "produce")
-    _item(_crop.seed_name, f"Plant in tilled soil. Grows {_crop.season_words}.", _crop.seed_price,
-          3 if _crop.key == "cabbage" else 2, f"{ICONS}/{_crop.key}_seeds.png", "seeds")
+    _words = (f"Fresh {_crop.key} from your garden." if _crop.name == _crop.english
+              else f"{_crop.english}, fresh from your garden.")
+    _item(_crop.name, _words, 0, _crop.price, f"{ICONS}/{_crop.key}.png", "produce")
+    _words = "" if _crop.name == _crop.english else f"{_crop.english}. "
+    _words += "Grows only in the Pond Field" if _crop.paddy else "Plant in tilled soil. Grows"
+    _words += f", {_crop.season_words}." if _crop.paddy else f" {_crop.season_words}."
+    _words += f" Ripe in {_crop.days} days." + (" Bears again and again." if _crop.regrows else "")
+    _words += " Keeps night creatures off the crops around it." if _crop.key == "bawang" else ""
+    _item(_crop.seed_name, _words, _crop.seed_price, max(2, _crop.seed_price // 3),
+          f"{ICONS}/{_crop.key}_seeds.png", "seeds")
 
 # Materials
 _item("Logs", "Rough logs from a felled tree.", 30, 5, "assets/HUD/logs.png", "materials")
@@ -146,7 +179,9 @@ _item("Wooden Fence", "Keeps the farm tidy.", 0, 2)
 _item("Fence Gate", "An open gate to walk through.", 0, 7)
 _item("Stone Wall", "A low wall of squared stone.", 0, 6)
 _item("Torch", "Burns all night and lights the dark.", 0, 4)
-_item("Scarecrow", "Watches over the crops.", 0, 12)
+_item("Scarecrow", "Keeps night creatures off the crops within 6 steps.", 0, 12)
+_item("Tapayan", "A clay jar for making wine. Click it when it stands.", 0, 20)
+_item("Bamboo Irrigator", "Waters the 24 plots around it every morning.", 0, 30)
 _item("Farm Sign", "Shows everyone whose land this is.", 0, 5)
 _item("Saw Bench", "Cuts more planks from every log.", 0, 32)
 _item("Forge", "Smelts stone into iron.", 0, 70)
@@ -168,6 +203,15 @@ _item("Mango Jam", "Sweet and thick.", 0, 104, group="produce", health=35)
 _item("Sinigang", "A sour, hot soup.", 0, 76, group="produce", health=60, mana=10)
 _item("Fruit Salad", "A bowl of everything ripe.", 0, 118, group="produce", health=45, mana=45)
 _item("Banana Cue", "Fried bananas in burnt sugar.", 0, 46, group="produce", health=30, mana=10)
+_item("Dried Mango", "Sweet strips, dried in the sun.", 0, 98, group="produce", health=25, mana=10)
+_item("Pinakbet", "Vegetables cooked down in their own juice.", 0, 142, group="produce", health=70, mana=20)
+_item("Sinangag", "Rice fried with garlic.", 0, 84, group="produce", health=50, mana=10)
+# From the wine jar
+_item("Ubas Wine", "Dark and sweet. Festive tables want it.", 0, 130, group="produce", health=20, mana=40)
+_item("Duhat Wine", "Purple as the night.", 0, 110, group="produce", health=20, mana=40)
+_item("Mango Wine", "Golden and strong.", 0, 190, group="produce", health=25, mana=45)
+_item("Lambanog", "Clear coconut spirit. Sip it.", 0, 165, group="produce", health=10, mana=60)
+_item("Tapuy", "Rice wine for guests and spirits.", 0, 135, group="produce", health=30, mana=50)
 # Potions
 _item("Healing Potion", "Restores 35 health", 45, 18, group="potions", health=35)
 _item("Mana Potion", "Restores 35 mana", 45, 18, group="potions", mana=35)
@@ -178,6 +222,8 @@ _item("Elixir", "Restores all health and mana", 0, 240, group="potions", health=
 _item("Hoe", "An iron hoe. Good for working the soil.", 40, 0, "assets/HUD/hoe.png", "tools")
 _item("Axe", "A hand axe. Good for chopping trees.", 40, 0, "assets/HUD/axe.png", "tools")
 _item("Pickaxe", "A miner's pickaxe. Good for breaking stone.", 40, 0, "assets/HUD/pickaxe.png", "tools")
+_item("Kampilan", "A long sword of the old chiefs. Ready it, then click an enemy, or press Space.", 180, 60,
+      "assets/items/kampilan.png", "tools")
 _item("Watering Can", "An empty watering can. Refill it at any water.", 40, 0,
       "assets/HUD/watering can.png", "tools", filled=False, water_charges=0)
 
@@ -189,13 +235,17 @@ UPGRADES = {
     "steel_axe": ("Axe", "Steel Axe", "Fells trees in half the blows.", {"power": 2}),
     "steel_pickaxe": ("Pickaxe", "Steel Pickaxe", "Breaks stone in half the blows.", {"power": 2}),
     "steel_hoe": ("Hoe", "Steel Hoe", "Tills three plots with one swing.", {"power": 2}),
-    "large_can": ("Watering Can", "Large Watering Can", "Holds water for 12 plots.", {"capacity": 12}),
+    "steel_kampilan": ("Kampilan", "Royal Kampilan", "Cuts half again as deep.", {"power": 2}),
+    "large_can": ("Watering Can", "Large Watering Can", "Holds water for 12 plots and waters three at once.", {"capacity": 12, "power": 2}),
 }
 
 
-def _recipe(key, name, *ingredients, makes=1, effect=None, upgrade=None, tab=None):
+def _recipe(key, name, *ingredients, makes=1, effect=None, upgrade=None, tab=None,
+            level=1, hours=0):
+    """One thing to make. Some need a farming level, and wine needs hours in the jar."""
     words = effect or (UPGRADES[upgrade][2] if upgrade else ITEMS[name]["description"])
-    return key, dict(name=name, ingredients=ingredients, makes=makes, effect=words, upgrade=upgrade, tab=tab)
+    return key, dict(name=name, ingredients=ingredients, makes=makes, effect=words, upgrade=upgrade, tab=tab,
+                     level=level, hours=hours)
 
 
 STATIONS = {
@@ -207,8 +257,10 @@ STATIONS = {
         _recipe("gate", "Fence Gate", ("Planks", 2), tab="Outdoor"),
         _recipe("wall", "Stone Wall", ("Stone Block", 1), makes=2, tab="Outdoor"),
         _recipe("torch", "Torch", ("Logs", 1), makes=2, tab="Outdoor"),
-        _recipe("scarecrow", "Scarecrow", ("Logs", 1), ("Planks", 1), tab="Outdoor"),
+        _recipe("scarecrow", "Scarecrow", ("Logs", 1), ("Planks", 1), tab="Farm"),
         _recipe("sign", "Farm Sign", ("Planks", 1), tab="Outdoor"),
+        _recipe("tapayan", "Tapayan", ("Stone", 4), ("Logs", 1), tab="Farm", level=2),
+        _recipe("irrigator", "Bamboo Irrigator", ("Logs", 2), ("Nails", 2), tab="Farm", level=7),
         _recipe("saw_bench", "Saw Bench", ("Logs", 2), ("Iron Ingot", 1), tab="Outdoor"),
         _recipe("forge", "Forge", ("Stone Block", 6), ("Logs", 2), tab="Outdoor"),
         _recipe("stool", "Stool", ("Planks", 3), tab="Indoor"),
@@ -235,6 +287,7 @@ STATIONS = {
         _recipe("steel_axe", "Steel Axe", ("Iron Ingot", 3), ("Planks", 2), upgrade="steel_axe"),
         _recipe("steel_pickaxe", "Steel Pickaxe", ("Iron Ingot", 3), ("Planks", 2), upgrade="steel_pickaxe"),
         _recipe("steel_hoe", "Steel Hoe", ("Iron Ingot", 3), ("Planks", 2), upgrade="steel_hoe"),
+        _recipe("steel_kampilan", "Royal Kampilan", ("Iron Ingot", 5), ("Planks", 1), upgrade="steel_kampilan"),
         _recipe("large_can", "Large Watering Can", ("Iron Ingot", 4), upgrade="large_can"),
     ))),
     "forge": ("Forge", dict((
@@ -253,6 +306,16 @@ STATIONS = {
         _recipe("sinigang", "Sinigang", ("Sampalok", 2), ("Kamias", 1), ("Spinach", 1)),
         _recipe("jam", "Mango Jam", ("Mangga", 2)),
         _recipe("salad", "Fruit Salad", ("Papaya", 1), ("Pinya", 1)),
+        _recipe("dried_mango", "Dried Mango", ("Mangga", 2)),
+        _recipe("pinakbet", "Pinakbet", ("Talong", 2), ("Kalabasa", 1), ("Bawang", 1)),
+        _recipe("sinangag", "Sinangag", ("Palay", 2), ("Bawang", 1)),
+    ))),
+    "winery": ("Tapayan", dict((
+        _recipe("ubas_wine", "Ubas Wine", ("Ubas", 6), level=2, hours=24),
+        _recipe("duhat_wine", "Duhat Wine", ("Duhat", 5), level=2, hours=24),
+        _recipe("mango_wine", "Mango Wine", ("Mangga", 3), level=2, hours=30),
+        _recipe("lambanog", "Lambanog", ("Buko", 3), level=2, hours=30),
+        _recipe("tapuy", "Tapuy", ("Palay", 6), level=2, hours=24),
     ))),
 }
 
@@ -272,9 +335,12 @@ class Shop:
 SHOPS = {
     shop.key: shop
     for shop in (
-        Shop("seeds", "Binhi", "Seeds & Fruit", "Aling Sinta", "sinta",
-             "Every seed on the island, and I buy what grows from them.",
-             tuple(crop.seed_name for crop in VEGETABLES + FRUITS), ("produce", "seeds")),
+        Shop("seeds", "Binhi", "Fruit & Tree Seeds", "Aling Sinta", "sinta",
+             "Every fruit tree on the island, and work for a good farmer.",
+             tuple(crop.seed_name for crop in FRUITS), ("produce", "seeds")),
+        Shop("vegetables", "Gulayan", "Vegetables & Rice", "Mang Berto", "berto",
+             "Greens feed the village. Plant some, and bring me what I ask for.",
+             tuple(crop.seed_name for crop in VEGETABLES) + ("Compost",), ("produce", "seeds")),
         Shop("general", "Tindahan", "General Store", "Mang Ador", "ador",
              "Buying, selling, anything at all.",
              ("Hoe", "Axe", "Pickaxe", "Watering Can", "Logs", "Stone", "Sapling", "Planks",
@@ -282,7 +348,7 @@ SHOPS = {
              ("produce", "seeds", "materials", "goods", "potions")),
         Shop("smith", "Panday", "Blacksmith", "Panday Bakal", "bakal",
              "Bring me stone and I will show you iron.",
-             ("Iron Ingot", "Stone", "Axe", "Pickaxe", "Hoe"), ("materials", "goods")),
+             ("Kampilan", "Iron Ingot", "Stone", "Axe", "Pickaxe", "Hoe"), ("materials", "goods")),
         Shop("healer", "Albularyo", "Potions & Herbs", "Apo Ilaya", "ilaya",
              "Something for the body, or for the spirit?",
              ("Healing Potion", "Mana Potion", "Greater Healing Potion", "Greater Mana Potion",
@@ -305,6 +371,21 @@ def make_item(name, count=1):
     return item
 
 
+def food_energy(name):
+    """How much energy an item gives back: food and juice do, and the elixir."""
+    spec = ITEMS[name]
+    if name == "Elixir":
+        return 999
+    if spec["group"] != "produce" or not spec.get("health"):
+        return 0
+    return 12 + round(spec["health"] * 0.8)
+
+
+QUALITY_NAMES = ("", "Silver", "Golden")
+QUALITY_WORTH = (1.0, 1.25, 1.5)
+
+
 def sell_price(item):
     """What one of an item is worth to a trader; 0 if it is not for sale."""
-    return ITEMS.get(item["name"], {}).get("sell", 0)
+    price = ITEMS.get(item["name"], {}).get("sell", 0)
+    return round(price * QUALITY_WORTH[item.get("quality", 0)])

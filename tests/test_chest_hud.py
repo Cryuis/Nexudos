@@ -138,6 +138,8 @@ class HudVisualStateTests(unittest.TestCase):
             max_health=50,
             mana=50,
             max_mana=50,
+            energy=50,
+            max_energy=50,
             level=1,
             damage_text="1 - 2",
             gold=0,

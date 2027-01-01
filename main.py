@@ -7,6 +7,19 @@ import random
 
 import pygame
 
+from obj.cave.act_one import ActOne
+from obj.cave.entrance import (
+    CAVE_OBJECT,
+    cave_door_tile,
+    cave_exit_tile,
+    cave_path_tiles,
+)
+from obj.cave.portal_cave import PortalCave
+from obj.cave.portals import BY_NUMBER, OPENS_SOON
+from obj.foes.fighting import FISTS_SECONDS, Fighting
+from obj.farm.fields import FIELDS
+from obj.farm.farming import RIPE_STAGE, Farming
+from obj.farm import saving
 from obj.fence.fence import FENCE_VARIANTS, Fence
 from obj.house.house import (
     HOUSE_VARIANTS,
@@ -25,9 +38,10 @@ from obj.hud.hud import (
     Hud,
     WATERING_CAN_CAPACITY,
     WATERED_CAN_ICON_PATH,
+    _wrap_text,
 )
 from obj.interior.chest import CHEST_LOOT
-from obj.player.player import ATTACK_MANA_COST, Player
+from obj.player.player import Player
 from obj.rock.rock import (
     ROCK_OBJECTS,
     Rock,
@@ -43,6 +57,7 @@ from obj.items.catalog import (
     CROPS,
     ITEMS,
     SHOPS,
+    food_energy,
     make_item,
 )
 from obj.items.placeables import ANYWHERE, INDOOR, OUTDOOR, PLACEABLES
@@ -161,9 +176,6 @@ SEEDED_SOIL_TILE = "assets/tiles/settlement/seeded.png"
 TILLED_SEEDED_TILE = "assets/tiles/settlement/tilled_seeded.png"
 TILLED_SEED_TILE = "assets/tiles/settlement/tilled_seed_tile.png"
 WETTED_SEED_TILE = "assets/tiles/settlement/wetted_seed_tile.png"
-# Each stage needs this much watered time; soil dries between waterings.
-SPINACH_STAGE_DURATION = 20.0
-SOIL_MOISTURE_DURATION = 30.0
 # The first stages show only the soil; from FIRST_PLANT_STAGE on the plant stands
 # above it and is drawn from assets/crops.
 CROP_GROWTH_STAGES = dict.fromkeys(
@@ -174,7 +186,7 @@ PLANT_FOOT = (64, 116)
 FIRST_PLANT_STAGE = 3
 REGROWN_STAGE = 4  # where a tree starts again after its fruit is picked
 SEED_ITEM_NAMES = tuple(CROP_BY_SEED)
-COMPOST_STAGES = 1.5
+COMPOST_STAGES = 1.0  # how far a handful brings a plant on
 STARTING_GOLD = 120
 SHOP_NAME_DISTANCE = 9
 TURN_KEY = pygame.K_r
@@ -189,6 +201,7 @@ PLANT_OCCLUDED_ALPHA = 95
 # Entering or leaving a cottage dips through black so the scene swap never
 # reads as a hard cut.
 SCENE_FADE_DURATION = 0.45
+PORTAL_FLASH = (150, 205, 255)  # what is seen while going through a portal
 # Default cursor: an iron-armoured gauntlet.
 CURSOR_IMAGE_PATH = "assets/HUD/cursor_arm.png"
 CURSOR_HOTSPOT = (1, 1)
@@ -198,7 +211,7 @@ CURSOR_INTERACT_HOTSPOT = (11, 17)
 
 # Day / night cycle and calendar.
 DAY_LENGTH_SECONDS = 600.0
-DAYS_PER_SEASON = 3
+DAYS_PER_SEASON = 14
 SEASONS = ("Spring", "Summer", "Fall", "Winter")
 # Soft colour wash applied over the world for each season, so the calendar
 # change reads at a glance instead of only in the HUD date panel.
@@ -402,7 +415,9 @@ class WaterTiles:
         )
 
 
-class GridGame:
+class GridGame(Farming, Fighting):
+    days_per_season = DAYS_PER_SEASON
+    save_file = None  # nothing is kept unless main() names a file
     npcs = ()
     talk_target = None
     pending_strike = None
@@ -424,6 +439,8 @@ class GridGame:
     hover_door = None  # of the house under the mouse
     next_farm_hint = 0.0
     first_morning = False
+    told_portal = None  # the locked portal the player was last told about
+    cave_paths = frozenset()
 
     def __init__(self):
         pygame.init()
@@ -479,6 +496,8 @@ class GridGame:
         # What the player has set down, by scene.
         self.placed = {"outdoor": PlacedThings(), "interior": PlacedThings()}
         self._shop_rooms = {}
+        self._portal_cave = None
+        self._act_places = {}
         self._village_edge = None
         self.pending_service = None
         self.scenery = Scenery()
@@ -545,7 +564,6 @@ class GridGame:
         self.water_target = None
         self.water_remaining = 0.0
         self.watered_tiles = set()
-        self.tile_moisture = {}
         self.plant_target = None
         self.plant_cooldown = 0.0
         self.harvest_target = None
@@ -588,10 +606,9 @@ class GridGame:
         self.tilled_tiles = set()
         # Tilled plots with crops planted in them; values identify crop kinds.
         self.planted_tiles = {}
-        # Seconds of effective growth accumulated on each planted plot.
+        # How far each plant has come, in stages from 0 to RIPE_STAGE.
         self.plant_age = {}
         self.plant_dry_days = {}
-        self.plant_watered_today = set()
         # Tiles that currently hold a planted sapling.
         self.sapling_tiles = set()
         self.saplings = self.sapling_tiles
@@ -624,6 +641,10 @@ class GridGame:
         self.world_time = DAY_LENGTH_SECONDS * 7.0 / 24.0
         self._sync_time_state()
         self.hud.time_info = self._time_info_dict()
+        self.set_up_fighting()
+        self.set_up_farming()
+        self.hud.farm.farm = self
+        self.hud.trade.ask_quests = self.hud.farm.open_quests
 
     def add_hud_message(self, text):
         hud = getattr(self, "hud", None)
@@ -637,33 +658,6 @@ class GridGame:
 
     def record_items_sold(self, count=1):
         self.daily_items_sold += max(0, int(count))
-
-    def process_sleep_crops(self):
-        dead_crops = []
-        for tile in list(self.planted_tiles):
-            if tile in self.withered_tiles:
-                continue  # asleep, or already gone
-            crop_kind = self.crop_kind(tile)
-            if tile in self.plant_watered_today:
-                self.plant_dry_days[tile] = 0
-                overnight_growth = SPINACH_STAGE_DURATION * 1.5
-            else:
-                self.plant_dry_days[tile] = self.plant_dry_days.get(tile, 0) + 1
-                overnight_growth = SPINACH_STAGE_DURATION * 0.5
-            self.plant_age[tile] = min(
-                self.ripe_age(crop_kind),
-                self.plant_age.get(tile, 0.0) + overnight_growth,
-            )
-            if self.plant_dry_days[tile] >= 3:
-                dead_crops.append(tile)
-        for tile in dead_crops:
-            crop_kind = self.crop_kind(tile)
-            self.drop_plant(tile)
-            crop_name = CROPS[crop_kind].name
-            self.add_hud_message(
-                f"A {crop_name.lower()} crop withered from lack of water."
-            )
-        self.plant_watered_today.clear()
 
     def update_crop_seasons(self):
         """Wither what is out of season, and wake what has come back into it."""
@@ -717,7 +711,7 @@ class GridGame:
                 continue
             if crop.regrows and stage >= REGROWN_STAGE:
                 # The fruit falls; the tree itself stays full grown.
-                self.plant_age[tile] = self.stage_seconds(crop.key) * REGROWN_STAGE
+                self.plant_age[tile] = float(REGROWN_STAGE)
                 self.picked_tiles = {*self.picked_tiles, tile}
             self.withered_tiles.add(tile)
         if withered:
@@ -730,9 +724,7 @@ class GridGame:
         self.planted_tiles.pop(tile, None)
         self.plant_age.pop(tile, None)
         self.plant_dry_days.pop(tile, None)
-        self.plant_watered_today.discard(tile)
-        self.tile_moisture.pop(tile, None)
-        self.watered_tiles.discard(tile)
+        self.composted = {*self.composted} - {tile}
         self.picked_tiles = {*self.picked_tiles} - {tile}
         self.withered_tiles = {*self.withered_tiles} - {tile}
 
@@ -796,6 +788,8 @@ class GridGame:
             "minute": int((float(self.time_of_day) % 1) * 60),
             "time_of_day": float(self.time_of_day),
             "is_night": bool(self.is_night),
+            "days": DAYS_PER_SEASON,
+            "weather": "Rain today" if self.raining else None,
         }
 
     def practice_dummy_is_down(self):
@@ -907,6 +901,16 @@ class GridGame:
         )
 
     def center_camera_on_player(self):
+        room = self.interior if self.scene == "interior" else None
+        if room is not None and getattr(room, "seen_whole", True):
+            # A room is seen whole, above the panel, unless the view is too narrow.
+            view_width, view_height = self.camera_view_size()
+            if view_width >= 640 and view_height >= 600:
+                middle_x, middle_y = self.interior.view_middle()
+                self.camera_x, self.camera_y = self.clamp_camera(
+                    middle_x - view_width / 2, middle_y - view_height * 0.405
+                )
+                return
         player_x, player_y = self.tile_center(
             self.player.x,
             self.player.y,
@@ -914,8 +918,12 @@ class GridGame:
         view_width, view_height = self.camera_view_size()
         self.camera_x, self.camera_y = self.clamp_camera(
             player_x - view_width / 2,
-            player_y - view_height / 2,
+            player_y - view_height / 2 - getattr(room, "look_ahead", 0),
         )
+        edge = getattr(room, "picture_rect", None)
+        if edge is not None and view_width <= edge.width and view_height <= edge.height:
+            self.camera_x = max(edge.left, min(edge.right - view_width, self.camera_x))
+            self.camera_y = max(edge.top, min(edge.bottom - view_height, self.camera_y))
 
     def screen_to_world(self, position):
         """Convert window coordinates into world-surface coordinates."""
@@ -1077,7 +1085,11 @@ class GridGame:
                 if self.hud.is_over_ui(mouse)
                 else self.pick_service(self.screen_to_world(mouse))
             )
-            if piece is not None:
+            labels = getattr(self.interior, "labels", None)
+            if labels is not None:
+                for label in labels(piece):
+                    self.draw_label(*label)
+            elif piece is not None:
                 rect = self.interior._piece_rect(piece)
                 self.draw_label(service_name(piece["service"]), None, rect.midtop)
             return
@@ -1088,7 +1100,18 @@ class GridGame:
         )
         if piece is not None:
             x, y = self.tile_center(*piece["reach"][0])
-            self.draw_label(service_name(piece["service"]), None, (x, y - 50))
+            kind, key = piece["service"]
+            if kind != "field":  # field signs speak for themselves below
+                words = self.jar_words(piece["reach"][0]) if key == "winery" else None
+                self.draw_label(service_name(piece["service"]), words, (x, y - 50))
+        for field in FIELDS.values():
+            x, y = field.sign
+            if field.key not in self.own_fields and (
+                piece is not None and piece["service"] == ("field", field.key)
+                or max(abs(x - self.player.x), abs(y - self.player.y)) <= 5
+            ):
+                x, y = self.tile_center(x, y)
+                self.draw_label(field.name, self.field_state(field.key), (x, y - 48))
         for key, anchor in self.outdoor_world.get("shops", {}).items():
             variant = self.outdoor_world["tiles"][anchor[1]][anchor[0]]["object"]
             if key not in SHOPS or variant not in HOUSE_VARIANTS:
@@ -1100,15 +1123,23 @@ class GridGame:
             ):
                 # Over the roof, where it does not hide the door.
                 rect = self.large_object_rect(*anchor, variant)
-                place = self.draw_label(
-                    SHOPS[key].name, SHOPS[key].trade, (rect.centerx, rect.top + 14)
-                )
+                trade = "Your quest is done. Hand it in!" if self.quest_ready(key) else SHOPS[key].trade
+                place = self.draw_label(SHOPS[key].name, trade, (rect.centerx, rect.top + 14))
                 if place is not None:
                     self.door_labels.append((place, door))
         home = self.outdoor_house_doors().get(self.hover_door)
         if home is not None and home[2] == "player_house":
             rect = self.large_object_rect(*home)
             self.draw_label("Your house", None, (rect.centerx, rect.top + 14))
+        for door, house in self.outdoor_house_doors().items():
+            if house[2] == CAVE_OBJECT and (
+                door == self.hover_door
+                or max(abs(door[0] - self.player.x), abs(door[1] - self.player.y)) <= 4
+            ):
+                x, y = self.tile_center(*door)
+                place = self.draw_label("Yungib", "The way to the portals", (x, y - 74))
+                if place is not None:
+                    self.door_labels.append((place, door))
         pointed = (
             None
             if self.hud.is_over_ui(mouse)
@@ -1303,6 +1334,9 @@ class GridGame:
     def start_water_tile(self, target):
         if not self.can_use_watering_can_on(target):
             return False
+        if self.scene == "outdoor" and target in self.watered_tiles:
+            self.add_hud_message("This plot is wet enough for today.")
+            return True
         self.cancel_attack()
         self.cancel_till()
         self.cancel_seed()
@@ -1345,10 +1379,7 @@ class GridGame:
                 and self.water_target in self.tilled_tiles
             )
             if farm_plot:
-                self.watered_tiles.add(self.water_target)
-                self.tile_moisture[self.water_target] = SOIL_MOISTURE_DURATION
-                if self.water_target in self.planted_tiles:
-                    self.plant_watered_today.add(self.water_target)
+                self.wet(self.plots_in_reach(self.water_target))
             item["water_charges"] = self.watering_can_charges(item) - 1
             item["filled"] = item["water_charges"] > 0
             item["icon"] = (
@@ -1388,6 +1419,7 @@ class GridGame:
             tile in self.planted_tiles
             and tile not in self.withered_tiles
             and not self.is_crop_ready(tile)
+            and tile not in self.composted
         )
 
     def sapling_ready(self):
@@ -1424,27 +1456,15 @@ class GridGame:
         planted = getattr(self, "planted_tiles", {}).get(target, "spinach")
         return planted if planted in CROP_GROWTH_STAGES else "spinach"
 
-    @staticmethod
-    def stage_seconds(crop_kind):
-        """Watered time a crop needs for each step of its growth."""
-        return SPINACH_STAGE_DURATION * CROPS[crop_kind].pace
-
-    def ripe_age(self, crop_kind):
-        return self.stage_seconds(crop_kind) * (len(CROP_GROWTH_STAGES[crop_kind]) - 1)
-
     def crop_stage(self, target):
-        kind = self.crop_kind(target)
-        return min(
-            int(self.plant_age.get(target, 0.0) / self.stage_seconds(kind) + 1e-6),
-            len(CROP_GROWTH_STAGES[kind]) - 1,
-        )
+        return min(int(self.plant_age.get(target, 0.0) + 1e-6), RIPE_STAGE)
 
     def is_crop_ready(self, target):
-        planted_tiles = getattr(self, "planted_tiles", {})
-        if target not in planted_tiles or target in self.withered_tiles:
-            return False
-        age = getattr(self, "plant_age", {}).get(target, 0.0)
-        return age >= self.ripe_age(self.crop_kind(target))
+        return (
+            target in getattr(self, "planted_tiles", ())
+            and target not in self.withered_tiles
+            and self.crop_stage(target) >= RIPE_STAGE
+        )
 
     def is_spinach_ready(self, target):
         """Backward-compatible alias for generic crop maturity checks."""
@@ -1480,27 +1500,36 @@ class GridGame:
                 return
             self.harvest_target = None
             return
+        crop = CROPS[self.crop_kind(target)]
+        dead = self.is_dead_crop(target)
+        picked = None if dead else self.harvest_item(crop, target)
+        if not dead and not self.hud.has_room_for(picked):
+            self.add_hud_message("Your pack is full.")
+            self.harvest_target = None
+            self.stop_farm_line()
+            return
         self.player.till(
             target[0] - self.player.x,
             target[1] - self.player.y,
         )
-        crop = CROPS[self.crop_kind(target)]
-        if self.is_dead_crop(target):
+        if dead:
             self.drop_plant(target)
             self.spawn_chips(*target, ((96, 76, 44), (70, 54, 34)), 9)
             self.add_hud_message(f"You clear away the withered {crop.name.lower()}.")
             self.harvest_target = None
             return
-        self.hud.add_to_inventory(make_item(crop.name, crop.harvest))
+        self.hud.add_to_inventory(picked)
+        self.gain_farm_xp(crop.price * crop.harvest / 10)
         if crop.regrows:
             # The plant keeps standing and bears again if it is looked after.
-            self.plant_age[target] = self.stage_seconds(crop.key) * REGROWN_STAGE
+            self.plant_age[target] = float(REGROWN_STAGE)
+            self.composted = {*self.composted} - {target}
             self.picked_tiles = {*self.picked_tiles, target}
             self.plant_dry_days[target] = 0
         else:
             self.drop_plant(target)
         many = f" x{crop.harvest}" if crop.harvest > 1 else ""
-        self.add_hud_message(f"You harvest {crop.name}{many}.")
+        self.add_hud_message(f"You harvest {picked.get('title', crop.name)}{many}.")
         self.harvest_target = None
 
     def is_sapling_plantable(self, grid_x, grid_y):
@@ -1528,7 +1557,7 @@ class GridGame:
             return False
         return (grid_x, grid_y) not in self.wood_tiles
 
-    def is_tillable(self, grid_x, grid_y):
+    def is_tillable(self, grid_x, grid_y, under_feet=False):
         if getattr(self, "scene", "outdoor") != "outdoor":
             return False
         if not self.is_inside_grid(grid_x, grid_y):
@@ -1558,7 +1587,7 @@ class GridGame:
         if (grid_x, grid_y) in self.outdoor_house_doors():
             return False
         player_tile = (round(self.player.x), round(self.player.y))
-        return (grid_x, grid_y) != player_tile
+        return under_feet or (grid_x, grid_y) != player_tile
 
     def in_village(self, grid_x, grid_y):
         """Whether a tile is inside the town wall, where tools stay put away."""
@@ -1601,7 +1630,9 @@ class GridGame:
 
     def in_farm(self, grid_x, grid_y):
         farm = self.outdoor_world.get("farm")
-        return farm is not None and pygame.Rect(farm).collidepoint(grid_x, grid_y)
+        if farm is not None and pygame.Rect(farm).collidepoint(grid_x, grid_y):
+            return True
+        return self.in_own_field(grid_x, grid_y)
 
     def explain_village(self, tile):
         """Remind a player with a tool in hand that the village is for talking."""
@@ -1739,7 +1770,7 @@ class GridGame:
             and cell not in self.planted_tiles
             and cell not in doors
             and cell
-            not in {house_door_exit_tile(*house[:2], house[2]) for house in doors.values()}
+            not in {self.door_exit_tile(*house) for house in doors.values()}
         )
 
     def leaves_a_way_out(self, cells):
@@ -1780,6 +1811,7 @@ class GridGame:
         self.add_hud_message(words)
 
     def _stop_other_work(self):
+        self.stop_farm_line()
         self.cancel_attack()
         self.cancel_till()
         self.cancel_seed()
@@ -1832,6 +1864,9 @@ class GridGame:
         if self.pending_pick_up is not None:
             thing, self.pending_pick_up = self.pending_pick_up, None
             if self.placed[self.scene].at(thing.cells[0]) is not thing:
+                return
+            if thing.cells[0] in self.jars:
+                self.add_hud_message("There is wine in it. Draw it first.")
                 return
             item = make_item(thing.name)
             if not self.hud.has_room_for(item):
@@ -2162,6 +2197,7 @@ class GridGame:
         blocked = getattr(self, "_footprint_blocked_tiles", None)
         if blocked is not None:
             return blocked
+        self.outdoor_house_doors()  # finds the way into the cave too
         blocked = set()
         for grid_y, row in enumerate(self.world["tiles"]):
             for grid_x, tile in enumerate(row):
@@ -2178,8 +2214,16 @@ class GridGame:
                     )
                 elif variant in SCENERY_VARIANTS:
                     blocked.update(scenery_tiles(grid_x, grid_y, variant))
+        blocked -= self.cave_paths
         self._footprint_blocked_tiles = blocked
         return blocked
+
+    @staticmethod
+    def door_exit_tile(grid_x, grid_y, variant):
+        """Where somebody stands who has just come out of a door."""
+        if variant == CAVE_OBJECT:
+            return cave_exit_tile(grid_x, grid_y)
+        return house_door_exit_tile(grid_x, grid_y, variant)
 
     def outdoor_house_doors(self):
         """Map each cottage doorway tile back to the cottage's anchor tile."""
@@ -2188,9 +2232,13 @@ class GridGame:
             return doors
         world = getattr(self, "outdoor_world", None) or self.world
         doors = {}
+        paths = set()
         for grid_y, row in enumerate(world["tiles"]):
             for grid_x, tile in enumerate(row):
                 house_variant = tile.get("object")
+                if house_variant == CAVE_OBJECT:
+                    doors[cave_door_tile(grid_x, grid_y)] = (grid_x, grid_y, house_variant)
+                    paths.update(cave_path_tiles(grid_x, grid_y))
                 if (
                     house_variant in HOUSE_VARIANTS
                     and HOUSE_VARIANTS[house_variant].get("enterable", True)
@@ -2201,6 +2249,7 @@ class GridGame:
                         house_variant,
                     )
         self._house_doors = doors
+        self.cave_paths = frozenset(paths)
         return doors
 
     def hovered_interactable(self):
@@ -2208,7 +2257,9 @@ class GridGame:
         if self.hover_tile is None:
             return False
         if getattr(self, "scene", "outdoor") == "interior":
-            if self.hover_tile == self.interior.door_tile:
+            if self.hover_tile == self.interior.door_tile or self.hover_tile in getattr(
+                self.interior, "exits", ()
+            ):
                 return True
             mouse_position = self.screen_to_world(pygame.mouse.get_pos())
             if (
@@ -2221,6 +2272,8 @@ class GridGame:
             return bool(self.can_use_watering_can_on(self.hover_tile))
         mouse_position = self.screen_to_world(pygame.mouse.get_pos())
         if self.pick_npc(mouse_position) or self.pick_service(mouse_position):
+            return True
+        if self.hover_foe is not None:
             return True
         if self.hover_door is not None:
             return True
@@ -2258,6 +2311,9 @@ class GridGame:
             return self.interior.service_at(position)
         if self.placed is None:
             return None
+        sign = self.pick_field_sign(position)
+        if sign is not None:
+            return sign
         for thing in self.placed["outdoor"].front_to_back():
             if thing.station is None:
                 continue
@@ -2338,15 +2394,24 @@ class GridGame:
             self.sleep_fade_alpha = round(255 * smooth)
             if progress >= 1.0:
                 day_length = float(self.day_length)
-                next_day = int(self.world_time // day_length) + 1
-                self.world_time = next_day * day_length + day_length * 7.0 / 24.0
-                self.process_sleep_crops()
+                seven = day_length * 7.0 / 24.0
+                # After midnight it is the same date that he wakes to.
+                day = int(self.world_time // day_length)
+                before_dawn = self.world_time % day_length < day_length * 6.0 / 24.0
+                self.world_time = (day + (0 if before_dawn else 1)) * day_length + seven
+                self._sync_time_state()
+                self.update_farm_day()
+                self.update_crop_seasons()
+                self.update_fields(0.0)
+                self.player.energy = float(self.player.max_energy)
                 self._sync_time_state()
                 self.hud.time_info = self._time_info_dict()
                 self.sleep_summary = {
                     "enemies": self.daily_enemy_kills,
                     "sold": self.daily_items_sold,
+                    "news": list(self.report),
                 }
+                self.save_game()
                 self.sleep_transition = "summary"
         else:
             self.sleep_fade_alpha = round(255 * (1.0 - smooth))
@@ -2427,10 +2492,17 @@ class GridGame:
             veil = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
             veil.fill((0, 0, 0, 230))
             self.screen.blit(veil, (0, 0))
-            panel = pygame.Rect(0, 0, 370, 205)
+            stats = self.sleep_summary or {"enemies": 0, "sold": 0}
+            news = [
+                line for text in stats.get("news", ())
+                for line in _wrap_text(self.speech_font, text, 400)
+            ]
+            panel = pygame.Rect(0, 0, 470 if news else 370, 205 + 22 * len(news) + 12 * bool(news))
             panel.center = (WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2)
             self.draw_sleep_panel(panel, "Morning Report")
-            stats = self.sleep_summary or {"enemies": 0, "sold": 0}
+            for i, text in enumerate(news):
+                line = self.speech_font.render(text, True, (206, 196, 172))
+                self.screen.blit(line, line.get_rect(center=(panel.centerx, panel.top + 156 + 22 * i)))
             for offset, label in (
                 (100, f"Enemies defeated: {stats['enemies']}"),
                 (130, f"Items sold: {stats['sold']}"),
@@ -2556,10 +2628,11 @@ class GridGame:
         item = self.hud.selected_item()
         name, player = item["name"], self.player
         spec = ITEMS[name]
-        health, mana = spec.get("health", 0), spec.get("mana", 0)
+        health, mana, energy = spec.get("health", 0), spec.get("mana", 0), food_energy(name)
         needs_health = health and player.health < player.max_health
         needs_mana = mana and player.mana < player.max_mana
-        if not needs_health and not needs_mana:
+        needs_energy = energy and player.energy < player.max_energy
+        if not needs_health and not needs_mana and not needs_energy:
             full = "health" if health and not mana else "mana" if mana and not health else "health and mana"
             verb = "are" if " and " in full else "is"
             self.add_hud_message(f"Your {full} {verb} already full.")
@@ -2567,6 +2640,7 @@ class GridGame:
             return spec["group"] == "potions"
         player.health = min(player.max_health, player.health + health)
         player.mana = min(player.max_mana, player.mana + mana)
+        player.energy = min(player.max_energy, player.energy + energy)
         self.hud.consume_selected_item()
         drinks = spec["group"] == "potions" or name.endswith("Juice")
         self.add_hud_message(f"You {'drink' if drinks else 'eat'} the {name.lower()}.")
@@ -2687,10 +2761,13 @@ class GridGame:
         self.house_alpha.clear()
         self.crafting_pending = False
         self.pending_service = None
+        self.stop_farm_line()
         self.center_camera_on_player()
 
-    def begin_scene_fade(self):
+    def begin_scene_fade(self, color=(0, 0, 0)):
         """Cover the screen, then slowly reveal the scene we just moved to."""
+        if getattr(self, "fade_surface", None) is not None:
+            self.fade_surface.fill(color)
         self.scene_fade_alpha = 255.0
         self.scene_fade_elapsed = 0.0
 
@@ -2752,11 +2829,93 @@ class GridGame:
             return
         kind, key = piece["service"]
         if kind == "shop":
-            self.hud.trade.open_shop(SHOPS[key], self.player, self.record_items_sold)
+            self.open_shop_window(key)
+        elif kind == "field":
+            self.hud.farm.open_field(key)
+        elif key == "winery":
+            self.use_jar(piece["reach"][0])
+        elif kind == "portal":
+            self.told_portal = None  # asked for again, told again
+            self.use_portal(key)
+        elif kind == "leave":
+            self.exit_house()
+        elif kind == "cave":
+            self.enter_portal_cave(self.portal_cave().return_tile(1))
         else:
             self.hud.trade.open_station(key, self.player)
 
+    def open_shop_window(self, key):
+        """A keeper waiting for finished work speaks of that first."""
+        self.hud.trade.open_shop(SHOPS[key], self.player, self.record_items_sold)
+        if self.quest_ready(key):
+            self.hud.farm.open_quests(key)
+
+    # ---- the hall of portals ------------------------------------------------
+    def portal_cave(self):
+        if self._portal_cave is None:
+            self._portal_cave = PortalCave()
+        return self._portal_cave
+
+    def act_place(self, number):
+        """Where the portal of an open act comes out."""
+        if number not in self._act_places:
+            self._act_places[number] = {1: ActOne}[number]()
+        return self._act_places[number]
+
+    def enter_chamber(self, chamber, tile):
+        self.scene = "interior"
+        self.interior = chamber
+        self.world = chamber.world
+        self.reset_scene(tile)
+        self.begin_scene_fade(PORTAL_FLASH)
+
+    def enter_portal_cave(self, tile=None):
+        """Arrive in the portal hall, from the cave outside or back from an act."""
+        cave = self.portal_cave()
+        self.told_portal = None
+        self.enter_chamber(cave, tile or cave.spawn_tile)
+        if tile is None:  # coming in, one faces the room
+            animation = self.player.animation
+            animation.direction_row = animation.direction_row_for_delta(1, 0)
+            cave.arrived = self.water_animation_time
+        self.add_hud_message(
+            "The cave carries you to the hall of portals."
+            if tile is None
+            else "You step back into the hall of portals."
+        )
+
+    def use_portal(self, number):
+        """Go through a portal, or learn that it is still locked."""
+        act = BY_NUMBER[number]
+        if act.is_open:
+            place = self.act_place(number)
+            self.enter_chamber(place, place.spawn_tile)
+            self.add_hud_message(f"{act.name} begins.")
+        elif self.told_portal != number:
+            self.told_portal = number
+            self.add_hud_message(f"{act.name}: {OPENS_SOON.lower()}.")
+
+    def update_chamber(self, player_tile):
+        """What happens where the player stands, in the cave and beyond it."""
+        room = self.interior
+        if player_tile in room.exits:
+            if room is self._portal_cave:
+                self.exit_house()
+            else:
+                self.enter_portal_cave(self.portal_cave().return_tile(1))
+            return
+        number = getattr(room, "steps", {}).get(player_tile)
+        if number is None:
+            self.told_portal = None
+        else:
+            self.use_portal(number)
+
     def enter_house(self, anchor, variant="house"):
+        if variant == CAVE_OBJECT:
+            self.interior_anchor = anchor
+            self.interior_variant = variant
+            self.enter_portal_cave()
+            return
         self.scene = "interior"
         self.interior_anchor = anchor
         self.interior_variant = variant
@@ -2791,36 +2950,12 @@ class GridGame:
         if home is None:
             return  # a world without the house starts at its spawn tile
         self.enter_house((home[0], home[1]), home[2])
-        self.reset_scene(self.bedside_tile())
+        self.reset_scene(self.interior.wake_tile)
         self.player.animation.direction_row = 0  # facing the room
         self.first_morning = True
         self.hud.messages.clear()
         self.add_hud_message("Welcome to the island.")
         self.add_hud_message("You wake in your own house. Your tools are on your belt.")
-
-    def bedside_tile(self):
-        """The free tile next to the bed that is closest to the middle of the room."""
-        bed = self.interior.bed_piece
-        middle = self.interior.spawn_tile
-        near = {
-            (x + dx, y + dy)
-            for x, y in (bed["tiles"] if bed else ())
-            for dx in (-1, 0, 1)
-            for dy in (-1, 0, 1)
-        }
-        free = [
-            tile
-            for tile in near
-            if tile != self.interior.door_tile
-            and not self.is_blocked(*tile)
-            and self.find_path(tile, middle) is not None
-        ]
-        if not free:
-            return middle
-        return min(
-            free,
-            key=lambda tile: (math.hypot(tile[0] - middle[0], tile[1] - middle[1]), tile),
-        )
 
     def exit_house(self):
         anchor = self.interior_anchor or (GRID_WIDTH // 2, GRID_HEIGHT // 2)
@@ -2828,7 +2963,7 @@ class GridGame:
         self.scene = "outdoor"
         self.interior = self.home_interior or self.interior
         self.world = self.outdoor_world
-        self.reset_scene(house_door_exit_tile(*anchor, variant=variant))
+        self.reset_scene(self.door_exit_tile(*anchor, variant))
         self.begin_scene_fade()
         self._sync_time_state()
         if self.first_morning:
@@ -2850,6 +2985,8 @@ class GridGame:
                 self.sail(route)
                 return
             self.announce_place(player_tile)
+        elif hasattr(self.interior, "exits"):
+            self.update_chamber(player_tile)
         elif player_tile == self.interior.door_tile:
             self.exit_house()
 
@@ -2879,6 +3016,8 @@ class GridGame:
         overlapping, the house stays fully opaque.
         """
         variant = self.world["tiles"][grid_y][grid_x].get("object", "house")
+        if variant == CAVE_OBJECT and self.in_cave_mouth(grid_x, grid_y):
+            return 255.0
         house_rect = self.large_object_rect(grid_x, grid_y, variant)
         player_rect = self.player.get_rect(
             self.tile_center(self.player.x, self.player.y)
@@ -2900,6 +3039,11 @@ class GridGame:
             return HOUSE_OCCLUDED_ALPHA
         # Player is in front of the house → fully opaque.
         return 255.0
+
+    def in_cave_mouth(self, grid_x, grid_y):
+        """Whether the player stands in the way into this cave."""
+        here = round(self.player.x), round(self.player.y)
+        return here in cave_path_tiles(grid_x, grid_y)
 
     def update_house_fades(self, delta_seconds):
         fade_step = HOUSE_FADE_SPEED * delta_seconds
@@ -3112,6 +3256,7 @@ class GridGame:
 
     def cancel_attack(self):
         self.attack_target = None
+        self.foe_target = None
         self.attack_button_held = False
         self.attack_pending = False
         self.chest_pending = False
@@ -3237,12 +3382,10 @@ class GridGame:
                 return
             self.player.till(grid_x - self.player.x, grid_y - self.player.y)
             self.plant_cooldown = PLANT_ACTION_INTERVAL
-            kind = self.crop_kind(self.plant_target)
             self.plant_age[self.plant_target] = min(
-                self.ripe_age(kind),
-                self.plant_age.get(self.plant_target, 0.0)
-                + self.stage_seconds(kind) * COMPOST_STAGES,
+                RIPE_STAGE, self.plant_age.get(self.plant_target, 0.0) + COMPOST_STAGES
             )
+            self.composted = {*self.composted, self.plant_target}
             self.spawn_chips(grid_x, grid_y, ((74, 54, 36), (52, 38, 26)), 9)
             self.add_hud_message("The compost does the plant good.")
             self.hud.consume_selected_item()
@@ -3275,6 +3418,12 @@ class GridGame:
         if not crop.grows_in(self.season):
             self.add_hud_message(f"{crop.name} only grows {crop.season_words}.")
             self.plant_target = None
+            self.stop_farm_line()
+            return
+        if crop.paddy and not self.in_paddy(grid_x, grid_y):
+            self.add_hud_message("Rice needs the wet soil of the Pond Field.")
+            self.plant_target = None
+            self.stop_farm_line()
             return
         if not self.is_in_attack_range(self.plant_target):
             if self.player.move_target is not None or self.move_path:
@@ -3298,7 +3447,6 @@ class GridGame:
         self.withered_tiles = {*self.withered_tiles} - {(grid_x, grid_y)}
         self.plant_age[(grid_x, grid_y)] = 0.0
         self.plant_dry_days[(grid_x, grid_y)] = 0
-        self.plant_watered_today.discard((grid_x, grid_y))
         self.add_hud_message(f"You sow {seed_name.lower()}.")
         self.hud.consume_selected_item()
         self.plant_target = None
@@ -3323,6 +3471,9 @@ class GridGame:
         if self.till_cooldown > 0 or self.is_player_swinging():
             return
 
+        if not self.can_work("hoe"):
+            self.till_target = None
+            return
         self.player.till(
             grid_x - self.player.x,
             grid_y - self.player.y,
@@ -3332,17 +3483,23 @@ class GridGame:
         self.pending_strike = lambda: self._hoe_lands(grid_x, grid_y)
         self.till_target = None
 
+    def plots_in_reach(self, target):
+        """The plot a tool touches, and with a better tool those on both sides of it."""
+        x, y = target
+        if self.tool_power() < 2:
+            return [target]
+        if abs(x - self.player.x) < abs(y - self.player.y):
+            return [target, (x - 1, y), (x + 1, y)]
+        return [target, (x, y - 1), (x, y + 1)]
+
     def _hoe_lands(self, grid_x, grid_y):
         if not self.is_tillable(grid_x, grid_y):
             return
-        self.tilled_tiles.add((grid_x, grid_y))
-        if self.tool_power() > 1:
-            # A steel hoe opens the plots on both sides as well.
-            across = abs(grid_x - self.player.x) < abs(grid_y - self.player.y)
-            for step in (-1, 1):
-                side = (grid_x + step, grid_y) if across else (grid_x, grid_y + step)
-                if self.is_tillable(*side):
-                    self.tilled_tiles.add(side)
+        plots = [side for side in self.plots_in_reach((grid_x, grid_y)) if self.is_tillable(*side)]
+        self.tilled_tiles.update(plots)
+        self.wet(
+            tile for tile in plots if self.in_paddy(*tile) or self.raining
+        )
         self.spawn_chips(grid_x, grid_y, ((74, 54, 36), (52, 38, 26), (98, 76, 50)), 9)
         self.add_hud_message("You till the soil.")
 
@@ -3423,6 +3580,10 @@ class GridGame:
         if self.mine_cooldown > 0 or self.is_player_swinging():
             return
 
+        if not self.can_work("pickaxe"):
+            self.mine_target = None
+            self.pickaxe_target = None
+            return
         self.player.till(
             grid_x - self.player.x,
             grid_y - self.player.y,
@@ -3451,10 +3612,7 @@ class GridGame:
         )
 
         if remaining <= 0:
-            tile = self.world["tiles"][grid_y][grid_x]
-            tile["object"] = None
-            self.repaint_ground(grid_x, grid_y)
-            self._rock_collision_world = None
+            self.clear_land(grid_x, grid_y)
             self.add_hud_message("You break the stone.")
             self._add_stone_to_inventory()
             self.mine_target = None
@@ -3491,6 +3649,11 @@ class GridGame:
         if self.chop_cooldown > 0 or self.is_player_swinging():
             return
 
+        if not self.can_work("axe"):
+            self.chop_target = None
+            self.chopping_target = None
+            self.axe_target = None
+            return
         self.player.till(
             grid_x - self.player.x,
             grid_y - self.player.y,
@@ -3532,6 +3695,7 @@ class GridGame:
         if remaining <= 0:
             tile = self.world["tiles"][grid_y][grid_x]
             tile["tree"] = False
+            self.cleared.add(tile_key)
             self.repaint_ground(grid_x, grid_y)
             self.tree_fall_remaining[tile_key] = TREE_FALL_DURATION
             player_screen_x = self.player.x - self.player.y
@@ -4090,7 +4254,7 @@ class GridGame:
         if self.attack_cooldown > 0:
             return
 
-        damage = self.practice_dummy.take_damage(MELEE_DAMAGE)
+        damage = self.practice_dummy.take_damage(self.dummy_damage())
         self.attack_pending = False
         self.attack_cooldown = MELEE_ATTACK_INTERVAL
         if damage:
@@ -4098,10 +4262,11 @@ class GridGame:
             self.attack_effect_remaining = ATTACK_EFFECT_DURATION
             delta_x = target_x - self.player.x
             delta_y = target_y - self.player.y
-            self.player.attack(delta_x, delta_y)
-            spend_mana = getattr(self.player, "spend_mana", None)
-            if spend_mana is not None:
-                spend_mana(ATTACK_MANA_COST)
+            if self.foes is not None and self.sword_ready():
+                self._swing(delta_x, delta_y)
+            else:
+                self.player.attack(delta_x, delta_y)
+                self.tire("punch")
             self.add_hud_message(
                 f"You hit the practice dummy for {damage}."
             )
@@ -4214,6 +4379,10 @@ class GridGame:
     def handle_event(self, event):
         if event.type == pygame.QUIT:
             return False
+        if self.player_down and event.type in (
+            pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP,
+        ):
+            return event.type != pygame.KEYDOWN or event.key != pygame.K_ESCAPE
         if (
             getattr(self, "sleep_prompt_open", False)
             or getattr(self, "sleep_transition", None) is not None
@@ -4242,9 +4411,13 @@ class GridGame:
                 return True
             if event.key == pygame.K_ESCAPE:
                 return False
+            if event.key == pygame.K_SPACE and self.foes is not None:
+                self.strike_out()
+                return True
             if event.key in KEY_DIRECTIONS:
                 self.cancel_attack()
                 self.cancel_till()
+                self.stop_farm_line()
                 self.talk_target = None
                 self.pending_place = self.pending_pick_up = None
                 self.pending_service = None
@@ -4295,6 +4468,10 @@ class GridGame:
             if self.pick_interior_bed(mouse_pos):
                 self.start_bed_interaction()
                 return True
+            foe = self.pick_foe(mouse_pos)
+            if foe is not None and not (pygame.key.get_mods() & pygame.KMOD_SHIFT):
+                self.start_fight(foe)
+                return True
             if self.potion_ready() and self.drink_ready_potion():
                 return True
             shift_held = (
@@ -4306,6 +4483,7 @@ class GridGame:
                 self.stand_and_attack(mouse_pos)
                 return True
             self.talk_target = None
+            self.stop_farm_line()
             npc = self.pick_npc(mouse_pos)
             if npc is not None:
                 self.start_talk(npc)
@@ -4329,6 +4507,7 @@ class GridGame:
             if target is None:
                 self.cancel_attack()
                 destination = self.pick_tile(*mouse_pos)
+                self.begin_drag(destination)
                 self.explain_village(destination)
                 if self.hoe_ready():
                     self.explain_farmland(destination)
@@ -4409,6 +4588,7 @@ class GridGame:
             self.mouse_move_held = False
             self.mouse_destination = None
             self.attack_button_held = False
+            self.end_drag()
         return True
 
     def stand_and_attack(self, screen_pos):
@@ -4423,7 +4603,14 @@ class GridGame:
         delta_y = grid_y - self.player.y
         if abs(delta_x) < 1e-3 and abs(delta_y) < 1e-3:
             delta_x, delta_y = 1.0, 1.0
-        self.player.attack(delta_x, delta_y)
+        if self.foes is not None and self.sword_ready():
+            if self.is_player_swinging() or self.blow_rest > 0:
+                return
+            self._swing(delta_x, delta_y)
+        else:
+            self.player.attack(delta_x, delta_y)
+            self.fist_blow = FISTS_SECONDS * 0.5
+            self.tire("punch")
         self.attack_cooldown = MELEE_ATTACK_INTERVAL
         step_x = 0 if abs(delta_x) < 0.35 * max(abs(delta_x), abs(delta_y)) else (1 if delta_x > 0 else -1)
         step_y = 0 if abs(delta_y) < 0.35 * max(abs(delta_x), abs(delta_y)) else (1 if delta_y > 0 else -1)
@@ -4432,11 +4619,8 @@ class GridGame:
             self.is_inside_grid(*target)
             and self.world["tiles"][target[1]][target[0]]["practice_dummy"]
         ):
-            damage = self.practice_dummy.take_damage(MELEE_DAMAGE)
+            damage = self.practice_dummy.take_damage(self.dummy_damage())
             if damage:
-                spend_mana = getattr(self.player, "spend_mana", None)
-                if spend_mana is not None:
-                    spend_mana(ATTACK_MANA_COST)
                 self.add_hud_message(
                     f"You hit the practice dummy for {damage}."
                 )
@@ -4460,7 +4644,9 @@ class GridGame:
         # Advance the day / night cycle while the game is running.
         self.world_time = getattr(self, "world_time", 0.0) + delta_seconds
         self._sync_time_state()
+        self.update_farm_day()
         self.update_crop_seasons()
+        self.update_fields(delta_seconds)
         if hud is not None:
             hud.time_info = self._time_info_dict()
         update_resources = getattr(self.player, "update_resources", None)
@@ -4470,6 +4656,13 @@ class GridGame:
         for npc in self.npcs:
             npc.update(self, delta_seconds)
         self.npc_tiles = self.find_npc_tiles()
+        if self.foes is not None:
+            if self.scene == "outdoor":
+                self.foes.update(delta_seconds)
+                self.update_sight()
+                # Nobody walks through a creature, nor a creature through anybody.
+                self.npc_tiles |= self.foes.tiles() - {(round(self.player.x), round(self.player.y))}
+            self.update_fight(delta_seconds)
         tree = getattr(self, "tree", None)
         if tree is not None:
             updater = getattr(tree, "update", None)
@@ -4511,6 +4704,7 @@ class GridGame:
         over_hud = hud is not None and hud.is_over_ui(mouse_screen)
         mouse_pos = self.screen_to_world(mouse_screen)
         self.hover_tile = None if over_hud else self.pick_tile(*mouse_pos)
+        self.hover_foe = None if over_hud else self.pick_foe(mouse_pos)
         self.hover_door = (
             None
             if over_hud or self.placing() is not None or self.pick_npc(mouse_pos)
@@ -4523,6 +4717,7 @@ class GridGame:
             self.update_mouse_move(follow_tile)
         if (
             self.player.move_target is None
+            and not self.player_down
             and not self.move_path
             and self.held_movement_keys
             and self.refill_target is None
@@ -4596,25 +4791,19 @@ class GridGame:
         self.update_mine(delta_seconds)
         self.update_seed(delta_seconds)
         self.update_harvest()
-        # Soil dries gradually. Crops only accumulate growth while moist.
-        for _tile, remaining in list(self.tile_moisture.items()):
-            remaining = max(0.0, remaining - delta_seconds)
-            if remaining <= 0.0:
-                self.tile_moisture.pop(_tile, None)
-                self.watered_tiles.discard(_tile)
-                continue
-            self.tile_moisture[_tile] = remaining
-            if _tile in self.plant_age and _tile not in self.withered_tiles:
-                self.plant_age[_tile] = min(
-                    self.ripe_age(self.crop_kind(_tile)),
-                    self.plant_age[_tile] + delta_seconds,
-                )
+        self.extend_drag(self.hover_tile)
+        self.update_farm_line()
         self.update_scene_transitions()
         self.update_scene_fade(delta_seconds)
         self.update_house_fades(delta_seconds)
         self.update_plant_fades(delta_seconds)
         self.update_wading(delta_seconds)
         self.center_camera_on_player()
+        if self.jolt > 0:  # a heavy blow is felt
+            reach = 4 * min(1.0, self.jolt / 0.14)
+            self.camera_x, self.camera_y = self.clamp_camera(
+                self.camera_x + random.uniform(-reach, reach), self.camera_y + random.uniform(-reach, reach) * 0.6
+            )
 
     def night_lights(self, hero):
         """Where the night is lit, as ((x, y) on screen, reach in the world)."""
@@ -4629,7 +4818,8 @@ class GridGame:
             if self.screen.get_rect().inflate(reach * 4, reach * 4).collidepoint(spot):
                 lights.append((spot, reach))
 
-        if self.scene == "outdoor":
+        open_air = self.scene == "outdoor" or getattr(self.interior, "has_daylight", False)
+        if open_air:
             if getattr(self, "_torch_world", None) is not self.world:
                 self._torch_world = self.world
                 self._torch_tiles = [
@@ -4640,6 +4830,7 @@ class GridGame:
                 ]
             for tile in self._torch_tiles:
                 add(tile, 40, TORCH_LIGHT)
+        if self.scene == "outdoor":
             for thing in self.placed["outdoor"].things():
                 if thing.light:
                     add(thing.base, 24, thing.light)
@@ -4658,6 +4849,10 @@ class GridGame:
                 pygame.draw.circle(glow, (0, 0, 0, amount), (small, small), r)
             self._glows[key] = pygame.transform.smoothscale(glow, (radius * 2, radius * 2))
         return self._glows[key]
+
+    def is_underground(self):
+        """The cave has its own light, the same by day and by night."""
+        return self.scene == "interior" and not getattr(self.interior, "has_daylight", True)
 
     def draw_night_overlay(self):
         """Darken the screen at night, leaving a lit circle around the player."""
@@ -4833,25 +5028,20 @@ class GridGame:
             ground = self.get_tile_image(ground_reference)
             surface.blit(ground, ground.get_rect(center=(center_x, center_y)))
             if tilled and (grid_x, grid_y) in self.watered_tiles:
-                moisture = self.tile_moisture.get(
-                    (grid_x, grid_y), SOIL_MOISTURE_DURATION
-                ) / SOIL_MOISTURE_DURATION
-                sheen = self.get_wet_soil_sheen(moisture)
+                sheen = self.get_wet_soil_sheen(1.0)
                 surface.blit(sheen, sheen.get_rect(center=(center_x, center_y)))
-            crop_tile = (grid_x, grid_y)
-            if (
-                crop_tile in self.planted_tiles
-                and crop_tile in self.tile_moisture
-                and stage < 3
-            ):
-                moisture = self.tile_moisture[crop_tile] / SOIL_MOISTURE_DURATION
-                wet_seed = self.get_tile_image(WETTED_SEED_TILE).copy()
-                wet_seed.set_alpha(round(255 * max(0.0, min(1.0, moisture))))
-                surface.blit(
-                    wet_seed,
-                    wet_seed.get_rect(center=(center_x, center_y)),
-                )
+                if (grid_x, grid_y) in self.planted_tiles and stage < 3:
+                    wet_seed = self.get_tile_image(WETTED_SEED_TILE)
+                    surface.blit(wet_seed, wet_seed.get_rect(center=(center_x, center_y)))
+        if self.scene == "interior" and hasattr(self.interior, "draw_backdrop"):
+            self.interior.draw_origin = viewport.topleft
+            self.interior.time = self.water_animation_time
+            self.interior.viewer = self.player.x, self.player.y
+            self.interior.draw_backdrop(surface)
         self.draw_farmland_marks(surface, viewport, to_view)
+        if self.scene == "outdoor":
+            self.draw_field_marks(surface, to_view)
+            self.draw_work_line(surface, to_view)
         if self.scene == "outdoor":
             self.wading.draw_marks(surface, *viewport.topleft)
         self.draw_doorsteps(surface, to_view)
@@ -4873,6 +5063,7 @@ class GridGame:
 
         if self.scene == "interior":
             self.interior.draw_origin = viewport.topleft
+            self.interior.time = self.water_animation_time
             self.interior.draw_walls(surface)
 
         drawables = []
@@ -4968,6 +5159,8 @@ class GridGame:
             # Sorted at its middle, a square object is drawn after everything
             # behind it and before everything in front of it.
             depth = grid_x + grid_y + (width + height) / 2 - 1
+            if variant == CAVE_OBJECT and self.in_cave_mouth(grid_x, grid_y):
+                depth = min(depth, self.player.x + self.player.y - 0.1)
             drawables.append(
                 (
                     depth,
@@ -4987,6 +5180,13 @@ class GridGame:
                     drawables.append(
                         (tile[0] + tile[1], tile[0], "fruit_plant", to_view(*tile), tile)
                     )
+        if self.foes is not None and self.scene == "outdoor":
+            for index, foe in enumerate(self.foes.all):
+                ground_position = figure_to_view(foe.x, foe.y)
+                if surface.get_rect().inflate(160, 220).collidepoint(ground_position):
+                    # The fallen lie under the feet of those who stand.
+                    depth = foe.x + foe.y - (0 if foe.alive else 0.6)
+                    drawables.append((depth, foe.x, "foe", ground_position, (index,)))
         if getattr(self, "scene", "outdoor") == "outdoor":
             for index, npc in enumerate(self.npcs):
                 if npc.hidden:
@@ -5064,6 +5264,9 @@ class GridGame:
                 self.draw_plant(surface, ground_position, anchor)
             elif drawable_type == "practice_dummy":
                 self.practice_dummy.draw(surface, ground_position)
+            elif drawable_type == "foe":
+                foe = self.foes.all[anchor[0]]
+                foe.draw(surface, ground_position, foe in (self.hover_foe, self.foe_target))
             elif drawable_type == "npc":
                 self.npcs[anchor[0]].draw(surface, ground_position)
             elif drawable_type in FENCE_VARIANTS:
@@ -5159,6 +5362,10 @@ class GridGame:
                 alpha=alpha,
                 tile=tile,
             )
+        if self.scene == "interior":
+            self.interior.draw_firelight(surface)
+        if self.scene == "outdoor":
+            self.draw_jar_marks(surface, to_view)
         self.draw_placing_preview(surface, to_view)
         self.draw_particles(surface)
         surface.set_clip(None)
@@ -5189,6 +5396,7 @@ class GridGame:
                 )
                 overlay.fill((r, g, b, alpha))
                 self.screen.blit(overlay, (0, 0))
+        self.draw_rain()
         night_darkness = getattr(self, "night_darkness", None)
         if night_darkness is None:
             night_darkness = self._night_darkness()
@@ -5198,9 +5406,13 @@ class GridGame:
             )
         except (TypeError, ValueError):
             night_darkness = 0.0
-        if night_darkness > 0.0:
+        if night_darkness > 0.0 and not self.is_underground():
             self.draw_night_overlay()
+        if self.foes is not None:
+            self.draw_eyes()
         self.draw_speech()
+        if self.foes is not None:
+            self.draw_fight()
         self.draw_placing_help()
         if self.scene_fade_alpha >= 0.5:
             self.fade_surface.set_alpha(round(self.scene_fade_alpha))
@@ -5211,6 +5423,7 @@ class GridGame:
             self.hud.panel_key is not None
             or self.hud.chest_panel.is_open
             or self.hud.trade.is_open
+            or self.hud.farm.is_open
         )
         interacting = (
             self.crafting_pending
@@ -5232,7 +5445,38 @@ class GridGame:
         )
         pygame.display.flip()
 
+    # ---- keeping the game ------------------------------------------------------
+    def save_game(self, say=False):
+        """Write everything down, if this game is one that is kept."""
+        if self.save_file is None:
+            return False
+        try:
+            saving.write(saving.snapshot(self), self.save_file)
+        except OSError as problem:
+            self.add_hud_message(f"The game could not be saved: {problem.strerror}.")
+            return False
+        if say:
+            self.add_hud_message("Game saved.")
+        return True
+
+    def keep_in(self, path):
+        """Go on from the save in a file, and keep the game there from now on."""
+        self.save_file = path
+        self.hud.save_callback = lambda: self.save_game(say=True)
+        if path.is_file():
+            try:
+                saving.restore(self, saving.read(path))
+            except Exception:
+                # Never write over a save that could not be read.
+                saving.set_aside(path, "save_unreadable.json")
+                return False
+            self.first_morning = False
+            self.hud.messages.clear()
+            self.add_hud_message("Welcome back.")
+        return True
+
     def run(self):
+        """Play until the player leaves. True if he asked for a new game."""
         running = True
         try:
             while running:
@@ -5241,19 +5485,35 @@ class GridGame:
                     running = self.handle_event(event) and running
                 self.update(delta_seconds)
                 self.draw_grid()
-                if self.hud.quit_requested:
+                if self.hud.quit_requested or self.hud.restart_requested:
                     running = False
         except KeyboardInterrupt:
             pass
         finally:
             pygame.mouse.set_visible(True)
-            pygame.quit()
+        self.save_game()
+        return self.hud.restart_requested
+
+
+def start_game(path):
+    """A game beside the bed at home, or where the save in this file left off."""
+    game = GridGame()
+    game.start_at_home()
+    if not game.keep_in(path):
+        game = GridGame()
+        game.start_at_home()
+        game.keep_in(path)
+        game.add_hud_message("The old save could not be read. It was kept as save_unreadable.json.")
+    return game
 
 
 def main():
-    game = GridGame()
-    game.start_at_home()
-    game.run()
+    path = saving.save_path()
+    try:
+        while start_game(path).run():
+            saving.set_aside(path, "save_before_new_game.json")
+    finally:
+        pygame.quit()
 
 
 if __name__ == "__main__":

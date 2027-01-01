@@ -21,6 +21,7 @@ class DummyCombatTests(unittest.TestCase):
             move_target=None,
             move_to=Mock(),
             attack=Mock(),
+            work=Mock(return_value=True),
             animation=SimpleNamespace(
                 facing="s",
                 direction_for_delta=Mock(return_value="s"),

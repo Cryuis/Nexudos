@@ -28,7 +28,7 @@ class CropPictureTests(unittest.TestCase):
         game = self.game
         game.tilled_tiles.add(PLOT)
         game.planted_tiles[PLOT] = kind
-        game.plant_age[PLOT] = game.stage_seconds(kind) * stage
+        game.plant_age[PLOT] = float(stage)
 
     def test_every_crop_has_a_plant_for_every_stage(self):
         ripe = set()

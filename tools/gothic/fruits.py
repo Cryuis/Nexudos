@@ -357,7 +357,59 @@ def cabbage(i):
         i.line(x0, y0, x1, y1, 0.8, (222, 238, 184))
 
 
-PICTURES.update(spinach=spinach, cabbage=cabbage)
+def palay(i):
+    for k in range(7):
+        a = -2.35 + k * 0.26
+        x, y = 24 + math.cos(a) * 24, 42 + math.sin(a) * 27
+        i.line(24, 42, x, y, 1.5, (150, 150, 66))
+        for j in range(7):
+            t = 0.52 + 0.075 * j
+            for side in (-1, 1):
+                i.solid(i.oval(24 + (x - 24) * t + side * 1.5, 42 + (y - 42) * t, 2.5, 1.7, a + side * 0.5), (226, 180, 76), gloss=0.15)
+    i.line(19, 36, 29, 36, 2.8, (140, 60, 36))
+
+
+def talong(i):
+    for x, t in ((16, 1.25), (31, 1.85)):
+        i.solid(i.oval(x, 28, 15, 6.6, t, 1.9), (98, 44, 124), i.speckle(0.08), 0.65)
+        cx, cy = x - math.cos(t) * 13, 28 - math.sin(t) * 13
+        i.solid(i.oval(cx, cy, 5.6, 4.2), (92, 132, 58), gloss=0.1)
+        i.line(cx, cy, cx - math.cos(t) * 6, cy - math.sin(t) * 6, 2, (84, 112, 50))
+
+
+def sitaw(i):
+    for k in range(6):
+        x = 11 + k * 5
+        for j in range(9):
+            i.line(x + 2 * math.sin(j * 0.5 + k), 7 + j * 4, x + 2 * math.sin(j * 0.5 + 0.5 + k), 11 + j * 4, 3.4, (70, 104, 38))
+            i.line(x + 2 * math.sin(j * 0.5 + k) - 0.5, 7 + j * 4, x + 2 * math.sin(j * 0.5 + 0.5 + k) - 0.5, 11 + j * 4, 2.0, (150, 196, 76) if k % 2 else (126, 174, 64))
+    i.solid((np.abs(i.y - 22) < 2.4) & (i.x > 8) & (i.x < 41), (188, 148, 84), gloss=0.1)
+
+
+def kalabasa(i):
+    for x, rx in ((12, 8), (36, 8), (17, 9), (31, 9), (24, 9.5)):
+        i.solid(i.oval(x, 29, rx, 13.5), (226, 138, 48), i.speckle(0.16), 0.22)
+    i.line(24, 17, 27, 8, 4, (98, 112, 54))
+    i.leaf(26, 12, 0.1, 13)
+
+
+def gabi(i):
+    for a in (-2.1, -1.57, -1.05):
+        i.line(24, 20, 24 + math.cos(a) * 14, 20 + math.sin(a) * 14, 2.6, (150, 98, 112))
+    i.solid(i.oval(24, 30, 12.5, 13), (142, 100, 68), i.speckle(0.35, 80), 0.06)
+    for y, w in ((22, 9), (27, 11.6), (32, 12), (37, 9.6)):
+        i.line(24 - w, y, 24 + w, y + 0.8, 1.1, (86, 58, 40))
+
+
+def bawang(i):
+    for x, y, r in ((16, 29, 10.5), (32, 31, 10)):
+        i.solid(i.outline(x, y, lambda a: r + 9 * np.clip(-np.sin(a), 0, 1) ** 9), (236, 226, 210), i.speckle(0.06), 0.25)
+        for d in (-0.5, 0, 0.5):
+            i.line(x + d * 2, y - r * 1.3, x + d * r * 1.1, y + r * 0.75, 0.8, (186, 152, 172))
+
+
+PICTURES.update(spinach=spinach, cabbage=cabbage, palay=palay, talong=talong, sitaw=sitaw,
+                kalabasa=kalabasa, gabi=gabi, bawang=bawang)
 
 
 def bright(picture):
@@ -508,7 +560,28 @@ def potion(color, large=False, star=False):
     return draw
 
 
+def wine(color):
+    """A stoppered gourd of clay with a band in the color of the wine."""
+    def draw(i):
+        i.solid((np.abs(i.x - 24) < 4.4) & (i.y > 9) & (i.y < 22), (150, 92, 60), gloss=0.2, depth=4)
+        i.solid(i.oval(24, 30, 14.5, 13), (164, 102, 66), i.speckle(0.16), 0.35)
+        band = i.oval(24, 30, 14.5, 13) & (np.abs(i.y - 30 - 0.01 * (i.x - 24) ** 2) < 4.6)
+        i.solid(band, color, i.speckle(0.08), 0.4, 9)
+        box(i, 20, 4, 28, 10, (186, 156, 104), 0.3)
+        i.line(19, 13, 29, 13, 1.8, (120, 40, 30))
+    return draw
+
+
+def strips_icon(i):
+    for k in range(6):
+        i.solid(i.oval(13 + k * 4.4, 25 + 3 * (k % 2), 13, 4.4, 1.25 + 0.1 * (k % 3), 2.4), (232, 148, 46), i.speckle(0.3, 90), 0.2)
+
+
 GOODS = {
+    "ubas_wine": wine((112, 40, 84)), "duhat_wine": wine((74, 48, 126)), "mango_wine": wine((230, 158, 46)),
+    "lambanog": wine((206, 216, 206)), "tapuy": wine((226, 206, 150)), "dried_mango": strips_icon,
+    "pinakbet": bowl((122, 92, 48), ((110, 52, 128), (226, 138, 48), (126, 168, 62), (236, 222, 190), (150, 190, 72))),
+    "sinangag": bowl((226, 206, 158), ((240, 228, 196), (214, 172, 92), (236, 220, 180), (196, 150, 74), (120, 160, 70))),
     "planks": planks_icon, "stone_block": block_icon, "iron_ingot": ingot_icon,
     "compost": compost_icon, "wooden_crate": crate_icon, "stool": stool_icon,
     "carved_anito": anito_icon, "toy_bangka": bangka_icon, "nails": nails_icon,

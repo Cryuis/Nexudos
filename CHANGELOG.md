@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented here.
 
+**The newest changes, January 1 and 2, 2027:**
+
+![The newest changes, one by one](./screenshot/whats_new_farm.gif)
+
+| In the picture | Change | Version |
+| --- | --- | --- |
+| 1 | Quests from two sellers, and farming levels | 0.1.93 |
+| 2 | New fields, cleared by workers while a timer runs | 0.1.93 |
+| 3 | Hold and drag to work a whole row | 0.1.93 |
+| 4 | Six new crops, and growth overnight | 0.1.93 |
+| 5 | Rain, and bamboo irrigation | 0.1.93 |
+| 6 | Wine | 0.1.93 |
+| 7 | Saving the game | 0.1.93 |
+| 8 | A sword and wolves | 0.1.91 |
+| 9 | Danger at night, and guards who fight | 0.1.91 |
+| 10 | Energy, the green globe | 0.1.92 |
+| 11 | The hall of portals, and Act 1 | 0.1.90 |
+
 **The changes of December 31, 2026, one by one:**
 
 ![The changes of December 31, 2026, one by one](./screenshot/whats_new.gif)
@@ -22,6 +40,96 @@ All notable changes to this project will be documented here.
 | 12 | Walking in water | 0.1.88 |
 | 13 | Trees keep standing after harvest | 0.1.87 |
 | 14 | Fruits have seasons | 0.1.88 |
+
+## [0.1.93] - January 2, 2027
+
+### Added
+
+- **Saving.** The game saves on sleep and on quitting, and goes on from there
+  (`obj/farm/saving.py`). The menu can save, and start a new game.
+- **Gulayan**, a shop for vegetables and rice kept by Mang Berto, and six new crops:
+  palay, talong, sitaw, kalabasa, gabi, and bawang.
+- **Quests** from Aling Sinta and Mang Berto, three to choose from every morning.
+- **Farming levels**, apart from the fighting level, from harvests and quests.
+- **Three fields to open** (`obj/farm/fields.py`). Workers clear them in game hours
+  while the sign counts down. Rice grows only in the Pond Field.
+- **Hold and drag** to plow, sow, water, or pick a whole row.
+- **Wine** in the Tapayan, the **Bamboo Irrigator**, and three new dishes.
+- **Rain**, most of it with habagat. Silver and golden crops.
+- `tools/make_whats_new.py` records the picture above by playing the real game.
+- Creatures may trample unguarded crops at night. Scarecrows, lights and garlic stop them.
+
+### Changed
+
+- Crops grow overnight, once for each day they were watered, instead of by the second.
+- A season lasts 14 days instead of 3. Tree seeds cost twice as much.
+- Full-grown trees need no watering. The large watering can waters three plots.
+- Sleeping after midnight no longer skips a day. The chest at home fills only once.
+
+## [0.1.92] - January 1, 2027
+
+### Added
+
+- **Energy, a green globe** beside the red and the blue one. The sword, fists, axe,
+  pickaxe, and hoe use it. It returns slowly during work and fast at rest; food, juice,
+  and sleep restore it.
+- Without energy, blows do half the harm and tools have to wait.
+- Magic will take mana and a little energy (`Player.cast`).
+
+### Changed
+
+- Blows no longer use mana.
+
+## [0.1.91] - January 1, 2027
+
+### Added
+
+- **A sword: the kampilan**, on the sixth belt slot. Click an enemy to fight it, or
+  press Space. Five blows follow one another: two slashes, a lunging thrust, an
+  overhead cut, and a spin when enemies crowd round (`obj/foes/fighting.py`).
+  Panday sells it, and the anvil makes it a Royal Kampilan.
+- **Wolves** at Lumang Tore, Lumang Templo, and the Gubat (`obj/foes`).
+- **Night in the forest:** its wolves turn into werewolves, and lesser aswang come out.
+- **The dead walk at night.** They rise beyond the light, where only their eyes show,
+  and follow the player. Others walk to the village. Torches keep them from rising near.
+- **Guards fight.** There are four now. They run to anything that hunts near the village
+  and strike with long thrusts and wide sweeps.
+- Enemies give gold and experience. New levels bring more health and harder blows.
+- A player who is struck down wakes at home and loses a tenth of his gold.
+- `tools/gothic/fighters.py` draws the sword, the blows, and every creature.
+
+## [0.1.90] - January 1, 2027
+
+### Added
+
+- **The hall of portals.** Walk into the cave (Yungib) in the north of the island, or
+  click it, and it carries you to halls of stone that hang in the dark, joined by stairs
+  and bridges (`obj/cave`, `tools/portal_cave`). A gateway that looks out of the mouth of the
+  cave leads back to the island.
+- **A great gateway for each act.** Each shows the world that lies on its other side,
+  and a few motes of light float up before it.
+- **Act 1 is open.** Its gateway leads to a forest clearing with an old gate; the same
+  gateway leads back. The road beyond the old gate opens soon.
+- Acts 2 to 5 are barred, chained and locked, and say that they open soon.
+
+## [0.1.89] - December 31, 2026
+
+### Added
+
+- **A real fire in the hearth**, with moving flames, coals, and sparks. Its light
+  flickers over the floor, the furniture, and the hero. The forge and the cooking
+  pot light the shops too (`obj/house/interior.py`, `tools/gothic/rooms.py`).
+
+### Changed
+
+- New floor boards in the house and in every shop, without the grainy dots.
+- Rooms are shown whole, in the middle of the screen.
+
+### Fixed
+
+- **A new game no longer starts inside the bed and behind the door.** The hero wakes
+  up in the open, near the bed and the fire.
+- The bed takes up as much floor as it looks, so nobody can walk into its foot end.
 
 ## [0.1.88] - December 31, 2026
 

@@ -130,6 +130,7 @@ class ToolAndVillagerTests(unittest.TestCase):
     def test_night_sends_all_but_the_watch_home(self):
         game = self.game
         game.player.x, game.player.y = 88.0, 153.0
+        game.foes.rise = lambda *_: None  # the player is left in peace
         self.run_for(20)
         game.world_time = main.DAY_LENGTH_SECONDS * 21.5 / 24
         self.run_for(45)
@@ -191,7 +192,8 @@ class ToolAndVillagerTests(unittest.TestCase):
         game.start_at_home()
         self.assertEqual("interior", game.scene)
         self.assertEqual("player_house", game.interior_variant)
-        self.assertTrue(game.is_in_bed_range())
+        bed = game.interior.bed_tile()
+        self.assertLess(abs(bed[0] - game.player.x) + abs(bed[1] - game.player.y), 6)
         self.assertFalse(game.is_blocked(round(game.player.x), round(game.player.y)))
         self.run_for(1)
         self.assertEqual("interior", game.scene)

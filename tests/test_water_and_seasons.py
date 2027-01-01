@@ -37,7 +37,7 @@ class LandTests(unittest.TestCase):
         game = self.game
         game.tilled_tiles.add(tile)
         game.planted_tiles[tile] = kind
-        game.plant_age[tile] = game.stage_seconds(kind) * stage
+        game.plant_age[tile] = float(stage)
 
     def find(self, family):
         """A tile of this ground with the same all round it."""
@@ -128,7 +128,7 @@ class LandTests(unittest.TestCase):
         self.assertFalse(game.is_crop_ready(PLOT))
         age = game.plant_age[PLOT]
         for _ in range(4):
-            game.process_sleep_crops()
+            game.grow_overnight()
         self.assertEqual(age, game.plant_age[PLOT])
         self.assertIn(PLOT, game.planted_tiles)
         game.draw_grid()
@@ -136,7 +136,7 @@ class LandTests(unittest.TestCase):
         game.update(1 / 60)  # next spring
         self.assertNotIn(PLOT, game.withered_tiles)
         self.assertFalse(game.is_crop_ready(PLOT))  # the old fruit has fallen
-        game.plant_age[PLOT] = game.ripe_age("mangga")
+        game.plant_age[PLOT] = 6.0
         self.assertTrue(game.is_crop_ready(PLOT))
 
     def test_a_dead_vegetable_is_cleared_away(self):

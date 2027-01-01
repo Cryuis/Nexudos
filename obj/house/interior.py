@@ -7,6 +7,8 @@ back-right / front-left gable span (9 tiles) and a long back-left / front-right
 eave span (13 tiles) with the door centered on the front-right cutaway wall.
 """
 
+import math
+
 import pygame
 
 from obj.house.rooms import room_pieces
@@ -14,7 +16,7 @@ from obj.interior.barrel import Barrel
 from obj.interior.bed import Bed
 from obj.interior.chest import Chest
 from obj.interior.firewood import Firewood
-from obj.interior.hearth import Hearth
+from obj.interior.hearth import Hearth, draw_fire
 from obj.interior.pots import Pots
 from obj.interior.stool import Stool
 from obj.interior.table import Table
@@ -33,11 +35,10 @@ from world_editor.world_data import (
 )
 
 
-# Clean plank diamonds cropped from the interior sheet by tools/make_interior_tiles.py.
-FLOOR_ASSETS = (
-    "assets/tiles/settlement/interior_floor_0.png",
-    "assets/tiles/settlement/interior_floor_1.png",
-)
+# Boards that run through the whole room, drawn by tools/gothic/rooms.py. The floor
+# repeats after this many tiles.
+FLOOR_ASSET = "assets/tiles/settlement/room_floor_{}_{}.png"
+FLOOR_PERIOD = 4
 
 ROOM_WIDTH = 9
 ROOM_HEIGHT = 13
@@ -49,6 +50,10 @@ ROOM_ORIGIN = (
 DOOR_LOCAL = (ROOM_WIDTH - 1, ROOM_HEIGHT // 2)
 # Two tiles inside the doorway, so arriving lands the player cleanly in the room.
 SPAWN_LOCAL = (ROOM_WIDTH - 3, ROOM_HEIGHT // 2)
+# Where a new game begins: in the open beside the bed, clear of the door.
+WAKE_LOCAL = (4, 3)
+# What gives off light: (height above the floor, reach, strength).
+FIRES = {"hearth": (18, 235, 1.0), "forge": (30, 150, 0.7), "cooking_pot": (8, 105, 0.6)}
 
 # Furnishings and the room-local tile their footprint starts on.
 # - Back-left wall: Hearth (with chimney reaching the wall top), low Firewood on the floor, and Pots.
@@ -92,6 +97,9 @@ class HouseInterior:
         self.cutaway_posts = []
         self.door_tile = self.to_world_tile(DOOR_LOCAL)
         self.spawn_tile = self.to_world_tile(SPAWN_LOCAL)
+        self.wake_tile = self.to_world_tile(WAKE_LOCAL)
+        self.time = 0.0  # moves the fire
+        self._light = {}
         self._build()
         self.chest_piece = next(
             (piece for piece in self.furnishings if piece["name"] == "chest"),
@@ -118,8 +126,9 @@ class HouseInterior:
             for local_x in range(ROOM_WIDTH):
                 grid_x, grid_y = self.to_world_tile((local_x, local_y))
                 tile = self.world["tiles"][grid_y][grid_x]
-                is_weathered = ((local_x * 13 + local_y * 7) % 11) in (2, 7)
-                tile["ground"] = FLOOR_ASSETS[1 if is_weathered else 0]
+                tile["ground"] = FLOOR_ASSET.format(
+                    local_x % FLOOR_PERIOD, local_y % FLOOR_PERIOD
+                )
                 if (
                     local_x in (0, ROOM_WIDTH - 1)
                     or local_y in (0, ROOM_HEIGHT - 1)
@@ -371,6 +380,55 @@ class HouseInterior:
     def _draw_piece(self, surface, piece):
         rect = self._piece_rect(piece)
         surface.blit(piece["image"], self._on_surface(rect.topleft))
+        if piece["name"] == "hearth":
+            draw_fire(surface, self._on_surface(rect.topleft), self.time)
+
+    def view_middle(self):
+        """The point of the world to hold in the middle of the free part of the window."""
+        top, bottom = (_tile_center(*self.to_world_tile(t)) for t in ((0, 0), (8, 12)))
+        left, right = (_tile_center(*self.to_world_tile(t)) for t in ((0, 12), (8, 0)))
+        return (left[0] + right[0]) / 2, (top[1] - 132 + bottom[1] + 40) / 2
+
+    def draw_firelight(self, surface):
+        """Warm, unsteady light on everything near a fire."""
+        for piece in self.furnishings:
+            if piece["name"] not in FIRES:
+                continue
+            height, reach, strength = FIRES[piece["name"]]
+            t = self.time
+            flicker = 0.88 + 0.07 * math.sin(t * 9.1) + 0.05 * math.sin(t * 14.7 + 1.3)
+            level = round(strength * flicker * 16)
+            light = self._firelight(reach, level)
+            tiles = [_tile_center(*tile) for tile in piece["tiles"]]
+            x = sum(tile[0] for tile in tiles) / len(tiles)
+            y = sum(tile[1] for tile in tiles) / len(tiles) - height
+            if piece["name"] == "hearth":
+                x, y = x + 22, y + 12  # it shines out of its mouth
+            spot = light.get_rect(center=self._on_surface((round(x), round(y))))
+            shown = spot.clip(surface.get_rect())
+            if not shown.width or not shown.height:
+                continue
+            # What is there already, colored by the fire, is added to itself, so
+            # that the darkness outside the walls stays dark.
+            warm = surface.subsurface(shown).copy()
+            warm.blit(light, (spot.x - shown.x, spot.y - shown.y), special_flags=pygame.BLEND_RGB_MULT)
+            surface.blit(warm, shown, special_flags=pygame.BLEND_RGB_ADD)
+
+    def _firelight(self, reach, level):
+        if (reach, level) not in self._light:
+            small = pygame.Surface((reach // 2, reach // 3))
+            steps = 40
+            for k in range(steps):
+                near = k / steps
+                power = near ** 1.7 * level / 16
+                size = small.get_width() * (1 - near), small.get_height() * (1 - near)
+                pygame.draw.ellipse(
+                    small, (round(235 * power), round(128 * power), round(44 * power)),
+                    pygame.Rect((small.get_width() - size[0]) / 2, (small.get_height() - size[1]) / 2, *size),
+                )
+            light = pygame.transform.smoothscale(small, (reach * 2, round(reach * 1.33)))
+            self._light[reach, level] = light.convert() if pygame.display.get_surface() else light
+        return self._light[reach, level]
 
     def draw_furnishings(self, surface, player_position, before_player):
         """Draw furnishings (and front closure) on the correct side of the player."""

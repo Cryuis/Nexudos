@@ -2,7 +2,8 @@
 
 import pygame
 
-from obj.hud.chest_panel import draw_item_count, loot_icon
+from obj.hud.chest_panel import draw_item_count, draw_quality, loot_icon
+from obj.farm.quests import GIVERS
 from obj.items.catalog import ITEMS, STATIONS, UPGRADES, make_item, sell_price
 
 CELL, GAP, COLUMNS, ROWS = 42, 4, 8, 5
@@ -22,6 +23,8 @@ class TradePanel:
         self.recipe = 0
         self.tab = None
         self.on_sold = None
+        self.on_brew = None  # called instead of packing what needs hours in a jar
+        self.ask_quests = None  # opens the keeper's quests, for the shops that have them
         self.rect = pygame.Rect(0, 0, WIDTH, HEIGHT)
 
     @property
@@ -72,7 +75,7 @@ class TradePanel:
         return [(i, r) for i, r in recipes if self.tab is None or r["tab"] == self.tab]
 
     def _tab(self, index):
-        return pygame.Rect(self.rect.left + MARGIN + index * 96, self.rect.top + 80, 92, 24)
+        return pygame.Rect(self.rect.left + MARGIN + index * 79, self.rect.top + 80, 75, 24)
 
     def _row(self, index):
         """The place of the recipe that is index-th in view."""
@@ -84,6 +87,9 @@ class TradePanel:
     def _craft_button(self):
         return pygame.Rect(self.rect.right - 254, self.rect.bottom - 92, 180, 36)
 
+    def _quest_button(self):
+        return pygame.Rect(self.rect.left + MARGIN, self.rect.top + 44, 104, 26)
+
     def _close_button(self):
         return pygame.Rect(self.rect.right - MARGIN - 26, self.rect.top + 44, 26, 26)
 
@@ -92,6 +98,8 @@ class TradePanel:
         if self._close_button().collidepoint(position):
             return "close"
         if self.shop is not None:
+            if self._gives_quests() and self._quest_button().collidepoint(position):
+                return "quests"
             for i, name in enumerate(self.shop.stock[: COLUMNS * ROWS]):
                 if self._cell(0, i).collidepoint(position):
                     return "buy", name
@@ -119,6 +127,8 @@ class TradePanel:
             many = bool(pygame.key.get_mods() & pygame.KMOD_SHIFT)
             if hit == "close" or not self.rect.collidepoint(event.pos):
                 self.close()
+            elif hit == "quests":
+                self.ask_quests(self.shop.key)
             elif hit == "craft":
                 self.craft()
             elif hit is not None and hit[0] == "buy":
@@ -131,6 +141,9 @@ class TradePanel:
             elif hit is not None:
                 self.recipe = hit[1]
         return True
+
+    def _gives_quests(self):
+        return self.ask_quests is not None and self.shop.key in GIVERS
 
     def buy(self, name, count=1):
         item = make_item(name)
@@ -164,9 +177,10 @@ class TradePanel:
         self.player.gold += gold
         item["count"] = item.get("count", 1) - count
         if item["count"] <= 0:
-            self.hud.inventory.remove(item)
+            # By identity: two stacks of a crop may look alike.
+            self.hud.inventory[:] = [entry for entry in self.hud.inventory if entry is not item]
         self.hud.add_message(
-            f"You sell {item['name']}{f' x{count}' if count > 1 else ''} for {gold} gold."
+            f"You sell {item.get('title', item['name'])}{f' x{count}' if count > 1 else ''} for {gold} gold."
         )
         if self.on_sold is not None:
             self.on_sold(count)
@@ -180,13 +194,19 @@ class TradePanel:
                 return item
         return None
 
+    def is_known(self, recipe):
+        return getattr(self.player, "farm_level", 1) >= recipe["level"]
+
     def can_craft(self, recipe):
-        return self.hud.has_items(recipe["ingredients"]) and (
+        return self.is_known(recipe) and self.hud.has_items(recipe["ingredients"]) and (
             recipe["upgrade"] is None or self._tool_for(recipe) is not None
         )
 
     def craft(self):
         recipe = list(STATIONS[self.station][1].values())[self.recipe]
+        if not self.is_known(recipe):
+            self.hud.add_message(f"You need farming level {recipe['level']} for that.")
+            return False
         if recipe["upgrade"] is not None and self._tool_for(recipe) is None:
             tool = UPGRADES[recipe["upgrade"]][0].lower()
             self.hud.add_message(f"You have no plain {tool} to improve.")
@@ -194,6 +214,11 @@ class TradePanel:
         if not self.hud.has_items(recipe["ingredients"]):
             self.hud.add_message("You don't have the materials.")
             return False
+        if recipe["hours"] and self.on_brew is not None:
+            self.hud.consume_items(recipe["ingredients"])
+            self.on_brew(recipe)
+            self.close()
+            return True
         if recipe["upgrade"] is not None:
             _, title, words, changes = UPGRADES[recipe["upgrade"]]
             tool = self._tool_for(recipe)
@@ -244,6 +269,11 @@ class TradePanel:
         shop, rect = self.shop, self.rect
         self._text(screen, f"{shop.name} - {shop.trade}", GOLD, self.hud.title_font,
                    center=(rect.centerx, rect.top + 56))
+        if self._gives_quests():
+            button = self._quest_button()
+            pygame.draw.rect(screen, (130, 94, 44) if hover == "quests" else (99, 73, 39), button, border_radius=3)
+            pygame.draw.rect(screen, (184, 132, 54), button, 1, border_radius=3)
+            self._text(screen, "Quests", TEXT, self.hud.font, center=button.center)
         self._text(screen, "For sale", DIM, topleft=(self._cell(0, 0).left, rect.top + 86))
         self._text(screen, "Your pack", DIM, topleft=(self._cell(1, 0).left, rect.top + 86))
         self._text(screen, f"{self.player.gold} gold", GOLD, self.hud.font,
@@ -263,6 +293,7 @@ class TradePanel:
             if hover is not None and hover[0] == "sell" and hover[1] is item:
                 pygame.draw.rect(screen, (60, 44, 24), cell.inflate(-2, -2))
             self._icon(screen, item, cell, not self.takes(item))
+            draw_quality(screen, cell, item)
             if item.get("count", 1) > 1:
                 draw_item_count(screen, cell, item["count"], self.hud.log_font, 2, 1)
         y = rect.top + 350
@@ -316,6 +347,9 @@ class TradePanel:
         for line in _wrap_text(self.hud.log_font, recipe["effect"], 380):
             self._text(screen, line, TEXT, topleft=(left, y))
             y += 19
+        if recipe["hours"]:
+            self._text(screen, f"Takes {recipe['hours']} hours in the jar.", GOLD, topleft=(left, y))
+            y += 19
         y += 12
         needs = [(n, c, self.hud.item_count(n)) for n, c in recipe["ingredients"]]
         if recipe["upgrade"] is not None:
@@ -333,7 +367,8 @@ class TradePanel:
         fill = (130, 94, 44) if ready and hover == "craft" else (99, 73, 39) if ready else (38, 33, 28)
         pygame.draw.rect(screen, fill, button, border_radius=3)
         pygame.draw.rect(screen, (184, 132, 54) if ready else EDGE, button, 1, border_radius=3)
-        self._text(screen, "Make" if ready else "Materials missing", TEXT if ready else DIM,
+        self._text(screen, (("Fill the jar" if recipe["hours"] else "Make") if ready else "Materials missing"
+                            if self.is_known(recipe) else f"Farming level {recipe['level']}"), TEXT if ready else DIM,
                    self.hud.font, center=button.center)
 
     @staticmethod

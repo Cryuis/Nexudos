@@ -8,5 +8,7 @@ class Bed(InteriorProp):
 
     sprite = "bed"
     height = 92
-    footprint = (2, 2)
+    footprint = (2, 3)
     blocks = True
+    # The headboard stands against the wall, at the far end of the footprint.
+    draw_offset = (6, -8)

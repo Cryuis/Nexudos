@@ -456,6 +456,8 @@ def guardian(art, cx, base, woman=False, scale=1.0, clip_only=False):
 HEALTH = (139, 29)
 MANA = (506, 28)
 RADIUS = 41
+ENERGY = (597, 97)  # a smaller globe under the right buttons
+ENERGY_RADIUS = 25
 OVERHANG = 18
 BUTTONS = (
     ("CHAR", 8, 6, 26), ("QUESTS", 8, 31, 27), ("MAP", 8, 72, 26), ("MENU", 8, 97, 27),
@@ -463,14 +465,14 @@ BUTTONS = (
 )
 
 
-def orb_holder(art, center):
+def orb_holder(art, center, radius=RADIUS):
     cx, cy = center
-    art.add(disc(cx, cy, RADIUS + 5), DARK_WOOD, 3.0, 3.0, 0.15, "wood")
-    art.add(ring(cx, cy, RADIUS + 2.6, 3.6), GOLD, 1.8, 1.7, 0.6, "gold")
-    count = 46
+    art.add(disc(cx, cy, radius + 5), DARK_WOOD, 3.0, 3.0, 0.15, "wood")
+    art.add(ring(cx, cy, radius + 2.6, 3.6), GOLD, 1.8, 1.7, 0.6, "gold")
+    count = round(46 * radius / RADIUS)
     points = [
-        (cx + math.cos(math.tau * i / count) * (RADIUS + 2.6),
-         cy + math.sin(math.tau * i / count) * (RADIUS + 2.6))
+        (cx + math.cos(math.tau * i / count) * (radius + 2.6),
+         cy + math.sin(math.tau * i / count) * (radius + 2.6))
         for i in range(count)
     ]
     art.add(beads(points, 1.05), GOLD, 1.3, 1, 0.9)
@@ -518,19 +520,20 @@ def paint_panel():
     art.pattern(559, 60, 76, 5, zigzag)
     for text, x, y, height in BUTTONS:
         gold_plate(art, x, y, 76, height, text, 15.5)
-    # Gold plaque with a flower rosette, as on old goldwork.
+    # A gold plaque that holds the globe of energy, with a bud in each corner.
     recess(art, 564, 67, 66, 60, 3, DARK_WOOD)
     art.add(box(567, 69.5, 60, 55, 3), DARK_GOLD, 2.2, 2, 0.4, "gold")
     art.add(beads(bead_box(570.4, 72.9, 53.2, 48.2, 3.8), 1.0), GOLD, 1.4, 1, 0.9)
-    art.add(disc(597, 97, 21.5), (84, 46, 20), -1.8, 1.5, 0.1, "gold")
-    art.add(rosette(597, 97, 20, 12), GOLD, 2.0, 1.8, 0.7, "gold")
-    art.add(rosette(597, 97, 12, 6), (232, 184, 84), 1.6, 1.5, 0.8)
-    art.add(disc(597, 97, 4.2), RED, 2.0, 3, 0.7)
+    for x, y in ((573, 76), (621, 76), (573, 118.5), (621, 118.5)):
+        art.add(rosette(x, y, 5.2, 6), (232, 184, 84), 1.6, 1.4, 0.8, "gold")
+        art.add(disc(x, y, 1.5), RED, 1.4, 2, 0.7)
     # Thin gold line round the whole board.
     gold_edge(art, 0.5, 0.5, 641, 133, 3)
     for center in (HEALTH, MANA):
         orb_holder(art, center)
         art.add(disc(*center, RADIUS), (16, 11, 10), -5, 9, 0)
+    orb_holder(art, ENERGY, ENERGY_RADIUS)
+    art.add(disc(*ENERGY, ENERGY_RADIUS), (11, 15, 9), -4, 6, 0)
     guardian(art, HEALTH[0], 128)
     guardian(art, MANA[0], 128, woman=True)
     full = art.finish("panel.png")
@@ -542,14 +545,18 @@ def paint_panel():
         ("mana.png", MANA, True, (6, 30, 62), (20, 140, 176), "\u1707\u1712\u170f"),
     ):
         paint_liquid(name, center, woman, deep, bright, word)
+    # lakas: strength
+    paint_liquid("energy.png", ENERGY, None, (8, 44, 10), (70, 176, 44), "\u170e\u1703", ENERGY_RADIUS)
     return full
 
 
-def paint_liquid(name, center, woman, deep, bright, word):
-    size = RADIUS * 2
+def paint_liquid(name, center, woman, deep, bright, word, radius=RADIUS):
+    """The liquid of one globe. With None for woman, no guardian stands before it."""
+    size = radius * 2
     n = size * S
     yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
-    dx, dy = (xx + 0.5) / S - RADIUS, (yy + 0.5) / S - RADIUS
+    # Counted as if every globe were as large as the two big ones.
+    dx, dy = (((v + 0.5) / S - radius) * RADIUS / radius for v in (xx, yy))
     distance = np.sqrt(dx * dx + dy * dy)
     light = np.clip(1.08 - np.sqrt((dx + 11) ** 2 + (dy + 12) ** 2) / 56, 0, 1) ** 1.5
     swirl = noise(n, n, 46, 20) * 0.5 + noise(n, n, 100, 60) * 0.5
@@ -558,21 +565,22 @@ def paint_liquid(name, center, woman, deep, bright, word):
     # A faint Baybayin word glows inside: buhay (life) and diwa (spirit),
     # spelled the old way, without marking the final consonant.
     layer = Art(size, size)
-    glow = layer.mask(lettering(word, "noto-sans-tagalog", 25, (RADIUS, RADIUS - 5)))
+    glow = layer.mask(lettering(word, "noto-sans-tagalog", 25 * (radius / RADIUS) ** 0.7, (radius, radius - (5 if woman is not None else 0))))
     glow = np.clip(cv2.GaussianBlur(glow, (0, 0), 1.2 * S) * 0.5 + glow * 0.4, 0, 1)[..., None]
     color = color * (1 - glow * 0.55) + np.array((255, 226, 150)) * glow * 0.55
     # Glass highlights.
     spot = np.exp(-(((dx + 15) / 7) ** 2 + ((dy + 19) / 4.5) ** 2))[..., None]
     rim = np.clip(1 - np.abs(distance - 36) / 3, 0, 1) * np.clip((dx + dy) / 50, 0, 1)
     color = color + spot * 150 + rim[..., None] * 60
-    alpha = np.clip((RADIUS - distance) * S + 0.5, 0, 1)
+    alpha = np.clip((RADIUS - distance) * radius / RADIUS * S + 0.5, 0, 1)
     shift = lambda c: c.translate(RADIUS - center[0], RADIUS - center[1])
-    figure = guardian(None, center[0], 128, woman, clip_only=True)
+    figure = None if woman is None else guardian(None, center[0], 128, woman, clip_only=True)
 
     def cut(c):
         shift(c)
         figure(c)
-    alpha *= 1 - layer.mask(cut)
+    if figure is not None:
+        alpha *= 1 - layer.mask(cut)
     rgba = np.dstack((np.clip(color, 0, 255) * alpha[..., None], alpha * 255)).astype(np.float32)
     rgba = cv2.resize(rgba, (size, size), interpolation=cv2.INTER_AREA)
     rgba[..., :3] /= np.maximum(rgba[..., 3:], 1) / 255

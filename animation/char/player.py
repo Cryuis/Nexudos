@@ -1,5 +1,6 @@
 """Hero sprite loading, 8-way facing, and animation rendering."""
 
+import json
 import math
 from pathlib import Path
 
@@ -53,8 +54,88 @@ TILL_IMPACT_TIME = TILL_FRAME_STARTS[10]
 TILL_DURATION = 1.0
 
 
+# The hero with his sword, drawn by tools/gothic/fighters.py.
+SWORD_SHEET_ASSET = "assets/char/hero_sword.png"
+SWORD_ABOUT_ASSET = "assets/char/hero_sword.json"
+# How long each blow takes, and after which part of it the blade bites.
+STRIKES = {
+    "slash": (0.40, 0.50), "backhand": (0.40, 0.50), "thrust": (0.44, 0.46),
+    "overhead": (0.60, 0.53), "spin": (0.66, 0.48),
+}
+READY_FRAME_RATE = 7
+FALL_SECONDS = 0.9
+TRAIL_SECONDS = 0.15
+TRAIL_ROOM = 24  # how far the arc may reach out of the picture
+
+
+class Sword:
+    """The pictures of the hero holding his sword, and where its blade is in each."""
+
+    def __init__(self):
+        root = Path(__file__).resolve().parents[2]
+        about = json.loads((root / SWORD_ABOUT_ASSET).read_text(encoding="utf-8"))
+        sheet = pygame.image.load(str(root / SWORD_SHEET_ASSET))
+        if pygame.display.get_surface() is not None:
+            sheet = sheet.convert_alpha()
+        self.feet = tuple(about["feet"])
+        self.blades = about["blades"]
+        self.frames, first = {}, 0
+        for move, count in about["moves"].items():
+            self.frames[move] = [
+                [sheet.subsurface(((first + i) * CELL, row * CELL, CELL, CELL)) for i in range(count)]
+                for row in range(DIRECTION_COUNT)
+            ]
+            first += count
+
+    def blade(self, move, row, frame):
+        """The two ends of the blade, on a smooth curve through the pictures."""
+        places = self.blades[move][row]
+        first = max(0, min(len(places) - 1, math.floor(frame)))
+        t = min(1.0, max(0.0, frame - first))
+        a, b, c, d = (places[max(0, min(len(places) - 1, first + k))] for k in (-1, 0, 1, 2))
+        return [
+            b[i] + 0.5 * t * (c[i] - a[i] + t * (2 * a[i] - 5 * b[i] + 4 * c[i] - d[i] + t * (3 * (b[i] - c[i]) + d[i] - a[i])))
+            for i in range(4)
+        ]
+
+    def draw_trail(self, surface, origin, move, row, elapsed, seconds):
+        """The pale arc that the edge leaves in the air, thin and bright at its rim."""
+        count = len(self.blades[move][row])
+        steps = 22
+        ends = []
+        for i in range(steps + 1):
+            at = elapsed - TRAIL_SECONDS * (1 - i / steps)
+            if at >= 0:
+                ends.append((i / steps, self.blade(move, row, at / seconds * count - 0.5)))
+        if len(ends) < 3:
+            return
+        size = CELL + 2 * TRAIL_ROOM
+        layer = pygame.Surface((size, size), pygame.SRCALPHA)
+        drawn = False
+        for (_, a), (new, b) in zip(ends, ends[1:]):
+            speed = math.hypot(b[2] - a[2], b[3] - a[3]) * steps / TRAIL_SECONDS
+            strong = min(1.0, max(0.0, (speed - 220) / 700)) * new ** 1.8
+            if strong < 0.03:
+                continue
+            drawn = True
+            for low, high, alpha in ((0.30, 0.62, 34), (0.62, 0.86, 74), (0.86, 1.02, 150)):
+                corners = [
+                    (TRAIL_ROOM + p[0] + (p[2] - p[0]) * k, TRAIL_ROOM + p[1] + (p[3] - p[1]) * k)
+                    for p, k in ((a, low), (a, high), (b, high), (b, low))
+                ]
+                pygame.draw.polygon(layer, (206, 222, 240, round(alpha * strong)), corners)
+        if drawn:
+            surface.blit(layer, (origin[0] - TRAIL_ROOM, origin[1] - TRAIL_ROOM))
+
+
 class PlayerAnimation:
     work_kind = None
+    armed = False  # whether he holds his sword
+    strike_move = None  # the blow he is striking
+    strike_lands = False
+    fallen = None  # seconds since he fell
+    ready_clock = 0.0
+    _sword = None
     till_tool = None
     impact = False
 
@@ -187,7 +268,25 @@ class PlayerAnimation:
         self.idle_elapsed = 0.0
         self.idle_frame = 0
 
+    @property
+    def sword(self):
+        if PlayerAnimation._sword is None:
+            PlayerAnimation._sword = Sword()
+        return PlayerAnimation._sword
+
+    def start_strike(self, move, dx, dy):
+        self.start_attack(dx, dy)
+        self.strike_move = move
+        self.strike_lands = False
+        self.attack_remaining = STRIKES[move][0]
+
+    def take_strike(self):
+        """True once for every blow with the sword, when the blade bites."""
+        lands, self.strike_lands = self.strike_lands, False
+        return lands
+
     def start_attack(self, dx, dy):
+        self.strike_move = None
         row = self.direction_row_for_delta(dx, dy)
         self.direction_row = row
         self.attack_direction_row = row
@@ -236,20 +335,32 @@ class PlayerAnimation:
                 self.impact = True
         else:
             self.till_frame = None
+        self.ready_clock += delta_seconds
+        if self.fallen is not None:
+            self.fallen += delta_seconds
+        was_remaining = self.attack_remaining
         self.attack_remaining = max(
             0.0,
             self.attack_remaining - delta_seconds,
         )
-        if self.attack_remaining:
+        if self.strike_move is not None and self.attack_remaining:
+            seconds, bites = STRIKES[self.strike_move]
+            elapsed = seconds - self.attack_remaining
+            if seconds - was_remaining < seconds * bites <= elapsed:
+                self.strike_lands = True
+            count = len(self.sword.frames[self.strike_move][0])
+            self.attack_frame = min(count - 1, int(elapsed / seconds * count))
+        elif self.attack_remaining:
+            self.strike_move = None
             elapsed = ATTACK_DURATION - self.attack_remaining
             self.attack_frame = min(
                 int(elapsed * ATTACK_FRAME_RATE + 1e-9),
                 ATTACK_FRAME_COUNT - 1,
             )
         elif self.till_frame is not None:
-            self.attack_frame = None
+            self.attack_frame = self.strike_move = None
         else:
-            self.attack_frame = None
+            self.attack_frame = self.strike_move = None
             idle_duration = 1.0 / IDLE_FRAME_RATE
             idle_elapsed = getattr(self, "idle_elapsed", 0.0) + delta_seconds
             idle_frame = getattr(self, "idle_frame", 0)
@@ -270,6 +381,18 @@ class PlayerAnimation:
                 getattr(self, "till_direction_row", self.direction_row)
             ][till_frame]
             return sprite, self.till_anchor
+        if self.fallen is not None:
+            frames = self.sword.frames["fall"][self.direction_row]
+            count = len(frames)
+            return frames[min(count - 1, int(self.fallen / FALL_SECONDS * count))], self.sword.feet
+        if self.strike_move is not None and self.attack_frame is not None:
+            frames = self.sword.frames[self.strike_move][self.attack_direction_row]
+            return frames[self.attack_frame], self.sword.feet
+        if self.armed and self.attack_frame is None:
+            if walking:
+                return self.sword.frames["walk"][self.direction_row][self.animation_frame], self.sword.feet
+            frames = self.sword.frames["ready"][self.direction_row]
+            return frames[int(self.ready_clock * READY_FRAME_RATE) % len(frames)], self.sword.feet
         if self.attack_frame is not None:
             sprite = self.attack_sprites[self.attack_direction_row][
                 self.attack_frame
@@ -341,6 +464,17 @@ class PlayerAnimation:
             else:
                 screen.blit(sprite, origin)
                 self.held_tools.draw_swing(*swing)
+            return
+        if self.strike_move is not None and self.attack_frame is not None:
+            move, row = self.strike_move, self.attack_direction_row
+            seconds = STRIKES[move][0]
+            trail = screen, origin, move, row, seconds - self.attack_remaining, seconds
+            if self.sword.blades[move][row][self.attack_frame][4]:
+                self.sword.draw_trail(*trail)
+                screen.blit(sprite, origin)
+            else:
+                screen.blit(sprite, origin)
+                self.sword.draw_trail(*trail)
             return
         screen.blit(sprite, origin)
 

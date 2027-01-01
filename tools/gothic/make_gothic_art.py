@@ -23,6 +23,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rooms  # noqa: E402
 import crops  # noqa: E402
 import fruits  # noqa: E402
 import ground  # noqa: E402
@@ -41,6 +42,7 @@ ROOM_PIECES = ("workbench", "anvil", "forge", "counter", "shelf", "potion_table"
 FLAMES = 4
 SHOP_SIGNS = {
     "seeds": "assets/items/mangga.png",
+    "vegetables": "assets/items/talong.png",
     "general": "assets/items/wooden_crate.png",
     "smith": "assets/items/iron_ingot.png",
     "healer": "assets/items/healing_potion.png",
@@ -65,6 +67,8 @@ REGRADED = {
     "assets/char/npc/npc_diagonal.png": (0.95, 0.75, 1.05),
     "assets/tiles/rock.png": (0.80, 0.55, 1.10),
     "assets/HUD/precolonial/panel.png": (0.80, 0.72, 1.12),
+    # panel.png and energy.png have since been painted again, with a third globe: run
+    # make_precolonial_hud.py and grade them like this after changing either.
     "assets/HUD/precolonial/date.png": (0.80, 0.72, 1.12),
     "assets/HUD/precolonial/chest.png": (0.80, 0.72, 1.12),
     "assets/HUD/precolonial/window.png": (0.80, 0.72, 1.12),
@@ -85,7 +89,7 @@ REGRADED = {
     **{
         f"assets/tiles/settlement/{name}.png": (0.72, 0.62, 1.10)
         for name in (
-            "cabbage", "interior_floor_0", "interior_floor_1", "wood_floor_0",
+            "cabbage", "wood_floor_0",
             "wood_floor_1",
         )
     },
@@ -260,6 +264,14 @@ def make_placeables():
         save(ROOT / f"assets/items/{name}.png", picture)
 
 
+def make_rooms():
+    """The floor boards of every room, and the frames of the hearth fire in a row."""
+    mask = np.array(Image.open(ROOT / "assets/tiles/world/plaza_0.png").convert("RGBA"))[..., 3]
+    for column, row, picture in rooms.floor(mask):
+        save(ROOT / f"assets/tiles/settlement/room_floor_{column}_{row}.png", picture)
+    save(ROOT / "assets/interior/hearth_fire.png", np.hstack(list(rooms.fire())))
+
+
 def regrade():
     for name, look in REGRADED.items():
         picture = original(name)
@@ -274,6 +286,6 @@ def regrade():
 
 if __name__ == "__main__":
     os.chdir(ROOT)
-    for step in (make_ground, make_plants, make_scenery, make_villagers, make_hero, make_items, make_placeables, regrade):
+    for step in (make_ground, make_plants, make_scenery, make_villagers, make_hero, make_items, make_placeables, make_rooms, regrade):
         print(step.__name__, flush=True)
         step()

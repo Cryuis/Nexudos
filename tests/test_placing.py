@@ -59,8 +59,8 @@ class PlacingTests(unittest.TestCase):
     def test_workbench_recipes_are_sorted_by_place(self):
         trade = self.game.hud.trade
         trade.open_station("workbench", self.game.player)
-        self.assertEqual(["Materials", "Outdoor", "Indoor", "Anywhere"], trade.tabs())
-        places = {"Outdoor": OUTDOOR, "Indoor": INDOOR, "Anywhere": ANYWHERE}
+        self.assertEqual(["Materials", "Outdoor", "Farm", "Indoor", "Anywhere"], trade.tabs())
+        places = {"Outdoor": OUTDOOR, "Farm": OUTDOOR, "Indoor": INDOOR, "Anywhere": ANYWHERE}
         for tab in trade.tabs():
             trade.tab = tab
             self.game.draw_grid()

@@ -56,6 +56,13 @@ LOOKS = {
     "watchman": (dress(BROWN, BLACK_HAIR, (44, 66, 92), (86, 74, 56)), dict(
         size=0.89, broad=1.05, top="armor", bottom="bahag", putong=CLOTH, tattoos=True,
         gold=("ears",), hold="spear", sword=True)),
+    # Lakandula and Sumakwel, who came to the watch when the dead began to walk
+    "spearman": (dress(BROWN, BLACK_HAIR, (52, 84, 52), (110, 84, 52), (206, 168, 90)), dict(
+        size=0.91, broad=1.12, top="armor", bottom="bahag", putong=CLOTH, tattoos=True, beard=True,
+        gold=("ears", "wrists"), hold="spear", shield=True)),
+    "sentry": (dress(DEEP, BLACK_HAIR, (168, 120, 42), (92, 66, 44)), dict(
+        size=0.88, broad=1.04, top="armor", bottom="bahag", putong=CLOTH, tattoos=True, long_hair=True,
+        gold=("ears", "arms", "ankles"), hold="spear", sword=True)),
     # Banog, who has been to every port
     "merchant": (dress(LIGHT, BLACK_HAIR, (176, 124, 44), (70, 86, 82), (142, 48, 34)), dict(
         size=0.85, belly=1.22, top="jacket", sleeves="long", bottom="malong", putong=CLOTH2,
@@ -87,6 +94,8 @@ KEEPERS = {
     "sinta": (dress(LIGHT, BLACK_HAIR, (150, 164, 96), (112, 62, 38), (210, 176, 96)), dict(
         size=0.81, woman=True, top="blouse", bottom="tapis", bun=True, flower=True,
         gold=("ears", "chain"))),
+    "berto": (dress(BROWN, BLACK_HAIR, (88, 118, 58), (150, 116, 66), (204, 164, 84)), dict(
+        size=0.85, top="jacket", bottom="bahag", putong=CLOTH2, belt=True, beard=True)),
     "ador": (dress(BROWN, BLACK_HAIR, (62, 92, 96), (138, 104, 60)), dict(
         size=0.86, belly=1.28, top="jacket", bottom="malong", putong=RED, mustache=True, belt=True)),
     "bakal": (dress(DEEP, BLACK_HAIR, (76, 52, 38), (70, 62, 56)), dict(

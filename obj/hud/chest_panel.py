@@ -6,6 +6,7 @@ buttons and the corner X are mapped onto the scaled art as clickable rectangles.
 """
 
 from collections import deque
+import math
 from pathlib import Path
 
 import pygame
@@ -165,6 +166,20 @@ def draw_item_count(screen, rect, count, font, inset_x=0, inset_y=0):
     screen.blit(label, position)
 
 
+def draw_quality(screen, rect, item):
+    """A small star in the corner of a crop that came out silver or golden."""
+    quality = item.get("quality", 0)
+    if not quality:
+        return
+    x, y = rect.left + 8, rect.top + 8
+    points = [
+        (x + math.cos(k * math.pi / 5 - math.pi / 2) * r, y + math.sin(k * math.pi / 5 - math.pi / 2) * r)
+        for k in range(10) for r in ((6.5 if k % 2 == 0 else 2.8),)
+    ]
+    pygame.draw.polygon(screen, ((196, 204, 212), (248, 200, 74))[quality - 1], points)
+    pygame.draw.polygon(screen, (30, 20, 12), points, 1)
+
+
 class ChestPanel:
     """The chest window and the loot still inside it."""
 
@@ -175,6 +190,7 @@ class ChestPanel:
         self.panel = sheet.subsurface(PANEL_CROP).copy()
         self.is_open = False
         self.items = []
+        self.was_opened = False  # it is filled once, and not again when empty
         self.hovered_button = None
         self.hovered_cell = None
         self.drag_index = None
@@ -189,7 +205,8 @@ class ChestPanel:
     # ------------------------------------------------------------------
     def open(self, items):
         """Show the window, keeping any loot left from an earlier visit."""
-        if not self.items:
+        if not self.was_opened:
+            self.was_opened = True
             self.items = [
                 dict(item) for item in items if item.get("count", 0) > 0
             ]

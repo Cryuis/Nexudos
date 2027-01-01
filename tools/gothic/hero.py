@@ -310,7 +310,7 @@ def render(figures, colors=COLORS, finish=None):
     return result
 
 
-def _finish(tiny, colors):
+def _finish(tiny, colors, foot=116):
     """Dark outline, shared palette, soft shadow, then up to the game's size."""
     small = tiny.shape[0]
     cover = tiny[..., 3]
@@ -323,7 +323,7 @@ def _finish(tiny, colors):
     near = ((rgb[:, :, None] - colors) ** 2 * np.array((0.30, 0.55, 0.15))).sum(3)
     rgb = colors[near.argmin(2)]
     y, x = np.mgrid[0:small, 0:small] * BIG + BIG / 2
-    shadow = 130 * np.clip(1.2 - np.hypot((x - 66) / 17, (y - 115) / 7.2), 0, 1)
+    shadow = 130 * np.clip(1.2 - np.hypot((x - 66) / 17, (y - foot + 1) / 7.2), 0, 1)
     out = np.dstack((np.where(solid[..., None], rgb, 0), np.where(solid, 255, shadow)))
     return out.astype(np.uint8).repeat(BIG, 0).repeat(BIG, 1)
 
